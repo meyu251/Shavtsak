@@ -41,15 +41,16 @@ export function ToastContainer() {
   if (!toasts.length) return null;
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 w-full max-w-sm px-4">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 w-full max-w-sm px-4">
       {toasts.map((t) => (
         <div
           key={t.id}
+          role={t.type === "error" ? "alert" : "status"}
           onClick={() => dismiss(t.id)}
           className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg text-sm font-medium cursor-pointer select-none ${
             t.type === "error"
               ? "bg-red-600 text-white"
-              : "bg-green-600 text-white"
+              : "bg-green-700 text-white"
           }`}
         >
           <span className="flex-1">{t.text}</span>

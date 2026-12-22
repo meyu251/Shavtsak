@@ -123,13 +123,13 @@ export default function PhonebookPage() {
                     <button
                       key={s.id}
                       onClick={() => setSelected(s)}
-                      className="w-full text-right bg-white rounded-xl p-4 shadow-sm border flex items-center justify-between"
+                      className="w-full text-right bg-white rounded-xl p-4 shadow-sm border border-gray-200 flex items-center justify-between"
                     >
                       <div>
                         <div className="font-medium">{fullName(s)}</div>
                         <div className="text-xs text-gray-500">{s.role} · {s.rank}</div>
                       </div>
-                      <div className="text-sm text-green-600">{s.phone}</div>
+                      <div className="text-sm text-green-700 whitespace-nowrap" dir="ltr">{s.phone}</div>
                     </button>
                   ))}
                 </div>
@@ -143,20 +143,20 @@ export default function PhonebookPage() {
               <div key={section.id}>
                 <h3 className="text-sm font-semibold text-gray-600 mb-2">{section.name}</h3>
                 {members.length === 0 ? (
-                  <div className="text-sm text-gray-400 mb-2">לא נמצאו חיילים במחלקה זו</div>
+                  <div className="text-sm text-gray-500 mb-2">לא נמצאו חיילים במחלקה זו</div>
                 ) : (
                   <div className="grid gap-3">
                     {members.map(s => (
                       <button
                         key={s.id}
                         onClick={() => setSelected(s)}
-                        className="w-full text-right bg-white rounded-xl p-4 shadow-sm border flex items-center justify-between"
+                        className="w-full text-right bg-white rounded-xl p-4 shadow-sm border border-gray-200 flex items-center justify-between"
                       >
                         <div>
                           <div className="font-medium">{fullName(s)}</div>
-                          <div className="text-xs text-gray-500">{s.email}</div>
+                          <div className="text-xs text-gray-500">{s.role} · {s.rank}</div>
                         </div>
-                        <div className="text-sm text-green-600">{s.phone}</div>
+                        <div className="text-sm text-green-700 whitespace-nowrap" dir="ltr">{s.phone}</div>
                       </button>
                     ))}
                   </div>
@@ -169,11 +169,11 @@ export default function PhonebookPage() {
           <div>
             <h3 className="text-sm font-semibold text-gray-600 mb-2">טלפונים נוספים</h3>
             {extraContacts.length === 0 && (
-              <div className="text-sm text-gray-400 mb-2">לא הוגדרו טלפונים נוספים</div>
+              <div className="text-sm text-gray-500 mb-2">לא הוגדרו טלפונים נוספים</div>
             )}
             <div className="space-y-2">
               {extraContacts.map(c => (
-                <div key={c.id} className="bg-white rounded-xl p-3 shadow-sm border flex items-center justify-between">
+                <div key={c.id} className="bg-white rounded-xl p-3 shadow-sm border border-gray-200 flex items-center justify-between">
                   <div className="text-right">
                     <div className="font-medium">{c.name}</div>
                     <div className="text-xs text-gray-500">{c.notes}</div>
@@ -181,7 +181,7 @@ export default function PhonebookPage() {
                   <div className="flex items-center gap-2">
                     <a href={`tel:${c.phone}`} className="text-green-600 text-sm">{c.phone}</a>
                     {currentUser && canAccessSoldierManagement(currentUser) && (
-                      <button onClick={() => handleDeleteExtra(c.id)} className="text-red-500 text-sm">מחק</button>
+                      <button onClick={() => { if (window.confirm(`למחוק את ${c.name} מספר הטלפונים?`)) handleDeleteExtra(c.id); }} className="min-h-[44px] px-3 text-red-700 text-sm cursor-pointer">מחק</button>
                     )}
                   </div>
                 </div>
@@ -218,7 +218,7 @@ export default function PhonebookPage() {
               <h3 className="text-lg font-bold mb-0.5">{fullName(selected)}</h3>
               <p className="text-sm text-gray-500 mb-3">{sectionName ?? 'ללא שיוך'}</p>
 
-              <div className="mb-4 space-y-1.5 text-sm border rounded-lg p-3 bg-gray-50">
+              <div className="mb-4 space-y-1.5 text-sm border border-gray-200 rounded-lg p-3 bg-gray-50">
                 {/* טלפון — תמיד גלוי */}
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500">טלפון</span>
@@ -256,7 +256,14 @@ export default function PhonebookPage() {
                   התקשר
                 </a>
                 <button
-                  onClick={async () => { try { await navigator.clipboard.writeText(selected.phone); } catch {} }}
+                  onClick={async () => { 
+                    try {
+                      await navigator.clipboard.writeText(selected.phone);
+                      showToast('המספר הועתק', 'success');
+                    } catch {
+                      showToast('ההעתקה לא הצליחה. אפשר ללחוץ לחיצה ארוכה על המספר.');
+                    }
+                  }}
                   className="flex-1 bg-gray-100 py-2 rounded-lg"
                 >
                   העתק

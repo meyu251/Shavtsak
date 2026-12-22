@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { missingProfileFields } from "@/lib/profile";
 import { useAuth } from "@/lib/useAuth";
+import ImpersonationBar from "@/components/ImpersonationBar";
 import * as api from "@/lib/api";
 import { fullName, canAccessSoldierManagement, canAccessTaskManagement } from "@/lib/permissions";
 import { useEffect, useState } from "react";
@@ -49,6 +50,7 @@ export default function HomePage() {
     <div className="min-h-screen bg-gray-50 flex flex-col">
       {/* Header */}
       <header className="bg-gray-900 text-white shadow-lg flex-shrink-0">
+        <ImpersonationBar />
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
           {/* App name — right */}
           <span className="text-xl font-bold tracking-wide">🪖 שבצק</span>
@@ -100,7 +102,7 @@ export default function HomePage() {
       <div className="max-w-2xl mx-auto w-full px-4 pb-8 mt-auto">
         <button
           onClick={logout}
-          className="w-full text-sm text-gray-400 hover:text-gray-600 py-2 transition-colors cursor-pointer"
+          className="w-full text-sm text-gray-500 hover:text-gray-600 py-2 transition-colors cursor-pointer"
         >
           יציאה מהמערכת
         </button>

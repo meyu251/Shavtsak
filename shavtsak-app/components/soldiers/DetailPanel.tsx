@@ -9,6 +9,7 @@ import {
   PERMISSION_LEVEL_LABELS, EXTRA_PERMISSION_LABELS, EXTRA_PERMISSION_DESC,
 } from "@/lib/permissions";
 import { createResetCode } from "@/lib/api";
+import { showToast } from "@/components/Toast";
 
 const EXTRA_PERMISSIONS: ExtraPermission[] = ["extended_data", "management", "schedule", "tasks"];
 
@@ -19,7 +20,7 @@ function SectionBlock({ title, badge, children }: { title: string; badge?: strin
     <div>
       <div className="flex items-center gap-2 mb-2">
         <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">{title}</h3>
-        {badge && <span className="text-xs text-gray-400">{badge}</span>}
+        {badge && <span className="text-xs text-gray-500">{badge}</span>}
       </div>
       <div className="bg-gray-50 rounded-lg p-3 space-y-2">{children}</div>
     </div>
@@ -75,6 +76,8 @@ export function DetailPanel({
     try {
       const { code } = await createResetCode(soldier.id);
       setResetCode(code);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'הקוד לא נוצר. נסו שוב.');
     } finally {
       setResetting(false);
     }
@@ -135,7 +138,7 @@ export function DetailPanel({
               <InfoRow label="כתובת" value={soldier.address || "—"} />
             </>
           ) : (
-            <p className="text-sm text-gray-400 italic">
+            <p className="text-sm text-gray-500 italic">
               אין לך הרשאה לצפות בפרטים אישיים של חייל זה.
             </p>
           )}
@@ -194,7 +197,7 @@ export function DetailPanel({
                     </button>
                   ) : (
                     <span className={`flex-shrink-0 text-xs px-2.5 py-1 rounded-full ${
-                      hasPerm ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-400"
+                      hasPerm ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
                     }`}>
                       {hasPerm ? "✓ פעיל" : "—"}
                     </span>
@@ -214,10 +217,10 @@ export function DetailPanel({
                 <p className="text-3xl font-mono font-bold tracking-widest text-blue-700 dir-ltr" dir="ltr">
                   {resetCode}
                 </p>
-                <p className="text-xs text-gray-400">תוקף: שעה אחת. מסור לחייל בעל פה.</p>
+                <p className="text-xs text-gray-500">תוקף: שעה אחת. מסור לחייל בעל פה.</p>
                 <button
                   onClick={() => setResetCode(null)}
-                  className="text-xs text-gray-400 hover:text-gray-600 underline cursor-pointer"
+                  className="text-xs text-gray-500 hover:text-gray-600 underline cursor-pointer"
                 >
                   סגור
                 </button>
@@ -226,7 +229,7 @@ export function DetailPanel({
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-gray-700">איפוס סיסמא</p>
-                  <p className="text-xs text-gray-400">צור קוד חד-פעמי לחייל שנעל את עצמו</p>
+                  <p className="text-xs text-gray-500">צור קוד חד-פעמי לחייל שנעל את עצמו</p>
                 </div>
                 <button
                   onClick={handleCreateResetCode}

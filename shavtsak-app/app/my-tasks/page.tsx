@@ -105,7 +105,7 @@ export default function MyTasksPage() {
           <div className={`text-sm font-semibold ${isMe ? "text-purple-800" : "text-gray-800"}`}>
             {fullName(s)}{isMe && " (את/ה)"}
           </div>
-          <div className="text-xs text-gray-400 flex gap-3 flex-wrap mt-0.5">
+          <div className="text-xs text-gray-500 flex gap-3 flex-wrap mt-0.5">
             <span>{s.role}</span>
             {s.personalNumber && <span dir="ltr">מ&quot;א {s.personalNumber}</span>}
           </div>
@@ -171,7 +171,7 @@ export default function MyTasksPage() {
               <button
                 onClick={() => setSelectedDate(addDays(selectedDate, -1))}
                 className="bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
-              >← יום קודם</button>
+              >→ יום קודם</button>
               <button
                 onClick={() => setSelectedDate(today)}
                 className="bg-purple-100 hover:bg-purple-200 text-purple-700 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer"
@@ -179,7 +179,7 @@ export default function MyTasksPage() {
               <button
                 onClick={() => setSelectedDate(addDays(selectedDate, 1))}
                 className="bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
-              >יום הבא →</button>
+              >יום הבא ←</button>
               <span className="text-sm text-gray-600">{formatFullDate(selectedDate)}</span>
             </div>
           ) : (
@@ -187,7 +187,7 @@ export default function MyTasksPage() {
               <button
                 onClick={() => setSelectedDate(addDays(weekStart, -7))}
                 className="bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
-              >← שבוע קודם</button>
+              >→ שבוע קודם</button>
               <button
                 onClick={() => setSelectedDate(today)}
                 className="bg-purple-100 hover:bg-purple-200 text-purple-700 px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer"
@@ -195,7 +195,7 @@ export default function MyTasksPage() {
               <button
                 onClick={() => setSelectedDate(addDays(weekStart, 7))}
                 className="bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg text-sm cursor-pointer"
-              >שבוע הבא →</button>
+              >שבוע הבא ←</button>
               <span className="text-sm text-gray-500">
                 {formatFullDate(weekStart).replace(/[א-ת]+, /, "")} – {formatFullDate(addDays(weekStart, 6)).replace(/[א-ת]+, /, "")}
               </span>
@@ -207,7 +207,7 @@ export default function MyTasksPage() {
         {view === "day" && (() => {
           const dayTasks = getTasksForDate(selectedDate);
           return dayTasks.length === 0 ? (
-            <div className="text-center text-gray-400 py-20 text-sm">אין משימות ביום זה</div>
+            <div className="text-center text-gray-500 py-20 text-sm">אין משימות ביום זה</div>
           ) : (
             <div className="space-y-3 max-w-md">
               {dayTasks.map(({ assignment, task }) => (
@@ -243,7 +243,7 @@ export default function MyTasksPage() {
                     {/* Tasks for this day */}
                     <div className="space-y-1">
                       {dayTasks.length === 0 ? (
-                        <div className="text-center text-gray-200 text-xs py-3">—</div>
+                        <div className="text-center text-gray-500 text-xs py-3">—</div>
                       ) : (
                         dayTasks.map(({ assignment, task }) => (
                           <TaskChip key={task.id} assignment={assignment} task={task} compact />
@@ -283,9 +283,9 @@ export default function MyTasksPage() {
                   <h2 className="text-xl font-bold text-gray-800">{task.name}</h2>
                   <div className="text-sm text-gray-500 mt-0.5" dir="ltr">
                     {task.startTime} – {task.endTime}
-                    {task.location && <span className="mr-2 text-gray-400">| {task.location}</span>}
+                    {task.location && <span className="mr-2 text-gray-500">| {task.location}</span>}
                   </div>
-                  <div className="text-xs text-gray-400 mt-0.5">{formatFullDate(viewing.date)}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">{formatFullDate(viewing.date)}</div>
                 </div>
                 <span className={`text-sm px-2.5 py-1 rounded-full font-bold ${
                   filled >= task.requiredCount && filled > 0 ? "bg-green-100 text-green-700"
@@ -311,7 +311,7 @@ export default function MyTasksPage() {
                           {row.from} – {row.to}
                         </div>
                         {row.soldierIds.length === 0 ? (
-                          <div className="px-3 py-2 text-sm text-gray-300">—</div>
+                          <div className="px-3 py-2 text-sm text-gray-500">—</div>
                         ) : (
                           <div className="divide-y divide-gray-50">
                             {row.soldierIds.map((sid) => renderSoldierRow(sid))}

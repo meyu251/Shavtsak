@@ -12,7 +12,7 @@ import { addDays, parseDate, todayStr } from "@/lib/dates";
 import { showToast } from "@/components/Toast";
 import {
   DndContext, closestCenter, DragEndEvent,
-  PointerSensor, TouchSensor, useSensor, useSensors,
+  MouseSensor, TouchSensor, useSensor, useSensors,
 } from "@dnd-kit/core";
 import {
   SortableContext, rectSortingStrategy, useSortable, arrayMove,
@@ -67,7 +67,7 @@ export default function SchedulePage() {
   const [loading, setLoading] = useState(true);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
 
@@ -233,7 +233,7 @@ export default function SchedulePage() {
     try {
       const withoutHours = Object.entries(soldierHours).filter(([, hours]) => !hours.length).map(([id]) => getSoldierById(id));
       if (withoutHours.length) {
-        showToast(`בחר שעות עבור ${withoutHours.map(s => s ? fullName(s) : '').join(', ')}`);
+        showToast(`לא נבחרו שעות: ${withoutHours.map(s => s ? fullName(s) : '').join(', ')}. צריך לסמן שעות או להסיר את הסימון.`);
         return;
       }
       const taskHours = generateHours(currentTask.startTime, currentTask.endTime);
@@ -268,8 +268,9 @@ export default function SchedulePage() {
       }
       setEditingTaskId(null);
       setSoldierHours({});
+      showToast('השיבוץ נשמר', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'שגיאה בשמירת השיבוץ');
+      showToast(err instanceof Error ? err.message : 'השיבוץ לא נשמר. נסו שוב.');
       if (err instanceof api.ApiError && err.current) {
         // מישהו שמר לפנינו: מציגים את הגרסה שלו, והעריכה נסגרת כדי לא לדרוס
         const latest = err.current;
@@ -341,12 +342,12 @@ export default function SchedulePage() {
 
         {/* Assignment preview */}
         {!assignment || filled === 0 ? (
-          <p className="text-sm text-gray-400 mb-3">לא שובצו חיילים</p>
+          <p className="text-sm text-gray-500 mb-3">לא שובצו חיילים</p>
         ) : showBreakdown && hasSlots ? (
           <div className="mb-3 space-y-0.5">
             {buildDisplayRows(assignment.slots!, taskHours, task.endTime).map((row, i) => (
               <div key={i} className="flex items-center gap-2 text-sm">
-                <span className="text-gray-400 text-xs font-mono shrink-0" dir="ltr">
+                <span className="text-gray-500 text-xs font-mono shrink-0" dir="ltr">
                   {row.from}–{row.to}
                 </span>
                 <span className="text-gray-700">
@@ -356,7 +357,7 @@ export default function SchedulePage() {
                         .filter(Boolean)
                         .map((s) => fullName(s!))
                         .join(", ")
-                    : <span className="text-gray-300">—</span>}
+                    : <span className="text-gray-500">—</span>}
                 </span>
               </div>
             ))}
@@ -387,7 +388,7 @@ export default function SchedulePage() {
           <div>
             <button
               onClick={(e) => { e.stopPropagation(); startEditing(task); }}
-              className="text-sm text-purple-600 hover:text-purple-800 font-medium cursor-pointer"
+              className="text-sm min-h-[44px] text-purple-700 hover:text-purple-900 font-medium cursor-pointer"
             >
               {assignment ? "✏️ ערוך שיבוץ" : "➕ שבץ חיילים"}
             </button>
@@ -406,7 +407,7 @@ export default function SchedulePage() {
       <div key={sid} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-100">
         <div className="flex-1 min-w-0">
           <div className="text-sm font-semibold text-gray-800">{fullName(s)}</div>
-          <div className="text-xs text-gray-400 flex gap-3 flex-wrap mt-0.5">
+          <div className="text-xs text-gray-500 flex gap-3 flex-wrap mt-0.5">
             <span>{s.role}</span>
             {s.personalNumber && <span dir="ltr">מ&quot;א {s.personalNumber}</span>}
           </div>
@@ -440,7 +441,7 @@ export default function SchedulePage() {
               }}
               className="bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg cursor-pointer"
             >
-              ← יום קודם
+              → יום קודם
             </button>
             <button
               onClick={() => setDate(todayStr())}
@@ -454,7 +455,7 @@ export default function SchedulePage() {
               }}
               className="bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg cursor-pointer"
             >
-              יום הבא →
+              יום הבא ←
             </button>
           </div>
         </div>
@@ -473,7 +474,7 @@ export default function SchedulePage() {
 
         {/* Tasks grid */}
         {tasks.length === 0 ? (
-          <div className="text-center text-gray-400 py-16">
+          <div className="text-center text-gray-500 py-16">
             אין משימות מוגדרות.{" "}
             {canEdit && (
               <Link href="/tasks" className="text-purple-600 underline">
@@ -542,7 +543,7 @@ export default function SchedulePage() {
                   <div className="text-sm text-gray-500 mt-0.5" dir="ltr">
                     {viewingTask.startTime} – {viewingTask.endTime}
                     {viewingTask.location && (
-                      <span className="mr-2 text-gray-400">| {viewingTask.location}</span>
+                      <span className="mr-2 text-gray-500">| {viewingTask.location}</span>
                     )}
                   </div>
                 </div>
@@ -568,7 +569,7 @@ export default function SchedulePage() {
               {/* Soldiers list */}
               <div className="overflow-y-auto flex-1">
                 {!assignment || filled === 0 ? (
-                  <p className="text-center text-gray-400 py-8">לא שובצו חיילים</p>
+                  <p className="text-center text-gray-500 py-8">לא שובצו חיילים</p>
                 ) : showBreakdown && hasSlots ? (
                   // Hourly / split-block breakdown
                   <div className="space-y-3">
@@ -579,7 +580,7 @@ export default function SchedulePage() {
                             {row.from} – {row.to}
                           </div>
                           {row.soldierIds.length === 0 ? (
-                            <div className="px-3 py-2 text-sm text-gray-300">—</div>
+                            <div className="px-3 py-2 text-sm text-gray-500">—</div>
                           ) : (
                             <div className="divide-y divide-gray-50">
                               {row.soldierIds.map((sid) => renderSoldierRow(sid))}
@@ -659,7 +660,7 @@ export default function SchedulePage() {
                       <span className="flex-1 font-medium">
                         {soldier.rank} {fullName(soldier)}
                       </span>
-                      <span className="text-xs text-gray-400">{soldier.role}</span>
+                      <span className="text-xs text-gray-500">{soldier.role}</span>
                       {isAssignedElsewhere && (
                         <span className="text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded">
                           משובץ
@@ -674,10 +675,10 @@ export default function SchedulePage() {
                             key={hour}
                             type="button"
                             onClick={() => toggleHour(soldier.id, hour)}
-                            className={`text-xs px-2 py-0.5 rounded font-mono transition-colors cursor-pointer ${
+                            className={`text-sm min-h-[44px] px-2.5 rounded font-mono transition-colors cursor-pointer ${
                               assignedHours.includes(hour)
                                 ? "bg-purple-600 text-white"
-                                : "bg-white text-gray-400 border border-gray-200 hover:border-purple-300"
+                                : "bg-white text-gray-500 border border-gray-200 hover:border-purple-300"
                             }`}
                           >
                             {hour}

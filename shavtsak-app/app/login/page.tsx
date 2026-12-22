@@ -83,7 +83,7 @@ function PasswordLoginForm({ onSuccess, onForgot, onError }: {
             autoComplete="current-password"
           />
           <button type="button" onClick={() => setShowPw(v => !v)}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 cursor-pointer">
+            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 hover:text-gray-600 cursor-pointer">
             {showPw ? "הסתר" : "הצג"}
           </button>
         </div>
@@ -99,7 +99,7 @@ function PasswordLoginForm({ onSuccess, onForgot, onError }: {
       <button
         type="button"
         onClick={onForgot}
-        className="w-full text-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
+        className="w-full text-xs text-gray-500 hover:text-gray-600 transition-colors cursor-pointer"
       >
         שכחתי סיסמא
       </button>
@@ -166,7 +166,7 @@ function RegisterForm({ onSuccess, onBack }: {
             onChange={e => setPassword(e.target.value)}
             placeholder="לפחות 6 תווים" className={inputCls} autoComplete="new-password" />
           <button type="button" onClick={() => setShowPw(v => !v)}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 cursor-pointer">
+            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 hover:text-gray-600 cursor-pointer">
             {showPw ? "הסתר" : "הצג"}
           </button>
         </div>
@@ -185,8 +185,8 @@ function RegisterForm({ onSuccess, onBack }: {
         {submitting ? "יוצר חשבון..." : "צור חשבון"}
       </button>
       <button type="button" onClick={onBack}
-        className="w-full text-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer">
-        ← חזרה לכניסה
+        className="w-full text-xs text-gray-500 hover:text-gray-600 transition-colors cursor-pointer">
+        → חזרה לכניסה
       </button>
     </form>
   );
@@ -262,7 +262,7 @@ function ClaimForm({ userId, onSuccess, onError, onCreateUnit }: {
       </div>
       <div className="flex items-center gap-3">
         <div className="flex-1 h-px bg-gray-200" />
-        <span className="text-xs text-gray-400">או</span>
+        <span className="text-xs text-gray-500">או</span>
         <div className="flex-1 h-px bg-gray-200" />
       </div>
       <div>
@@ -346,7 +346,7 @@ function SetPasswordForm({ token, soldier, onSuccess }: {
             onChange={e => setPassword(e.target.value)}
             placeholder="לפחות 6 תווים" className={inputCls} autoComplete="new-password" />
           <button type="button" onClick={() => setShowPw(v => !v)}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 cursor-pointer">
+            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 hover:text-gray-600 cursor-pointer">
             {showPw ? "הסתר" : "הצג"}
           </button>
         </div>
@@ -392,7 +392,7 @@ function ForgotPasswordForm({ onBack, onSuccess, onError }: {
     setLocalError(null);
     try {
       const { access_token, soldier } = await redeemResetCode(identifier.trim(), code.trim(), newPassword);
-      onSuccess(access_token, soldier);
+      onSuccess(access_token, { ...soldier, hasPassword: true });
     } catch (e: unknown) {
       setLocalError(e instanceof Error ? e.message : "שגיאה");
       setSubmitting(false);
@@ -420,8 +420,8 @@ function ForgotPasswordForm({ onBack, onSuccess, onError }: {
           יש לי קוד
         </button>
         <button onClick={onBack}
-          className="w-full text-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer">
-          ← חזרה
+          className="w-full text-xs text-gray-500 hover:text-gray-600 transition-colors cursor-pointer">
+          → חזרה
         </button>
       </div>
     );
@@ -443,7 +443,7 @@ function ForgotPasswordForm({ onBack, onSuccess, onError }: {
             onChange={e => setNewPassword(e.target.value)}
             placeholder="לפחות 6 תווים" className={inputCls} autoComplete="new-password" />
           <button type="button" onClick={() => setShowPw(v => !v)}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 cursor-pointer">
+            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 hover:text-gray-600 cursor-pointer">
             {showPw ? "הסתר" : "הצג"}
           </button>
         </div>
@@ -462,8 +462,8 @@ function ForgotPasswordForm({ onBack, onSuccess, onError }: {
         {submitting ? "מאמת..." : "שמור סיסמא חדשה"}
       </button>
       <button type="button" onClick={() => setStep("enter")}
-        className="w-full text-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer">
-        ← חזרה
+        className="w-full text-xs text-gray-500 hover:text-gray-600 transition-colors cursor-pointer">
+        → חזרה
       </button>
     </form>
   );
@@ -494,8 +494,8 @@ function RegisterChoiceScreen({ onExisting, onNew, onBack }: {
         <div className="text-xs text-gray-500">אני מפקד שמקים מחלקה או פלוגה חדשה</div>
       </button>
       <button onClick={onBack}
-        className="w-full text-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer">
-        ← חזרה לכניסה
+        className="w-full text-xs text-gray-500 hover:text-gray-600 transition-colors cursor-pointer">
+        → חזרה לכניסה
       </button>
     </div>
   );
@@ -588,7 +588,7 @@ function CreateUnitForm({ onSuccess, onBack, googleUserId }: {
       </div>
       <div className="flex items-center gap-3">
         <div className="flex-1 h-px bg-gray-200" />
-        <span className="text-xs text-gray-400">או</span>
+        <span className="text-xs text-gray-500">או</span>
         <div className="flex-1 h-px bg-gray-200" />
       </div>
       <div>
@@ -621,7 +621,7 @@ function CreateUnitForm({ onSuccess, onBack, googleUserId }: {
             </button>
           ))}
         </div>
-        <p className="text-xs text-gray-400 mt-1">
+        <p className="text-xs text-gray-500 mt-1">
           {unitType === "section"
             ? "תהיה מפקד המחלקה. המחלקה יכולה לעבוד לבד או להצטרף לפלוגה קיימת."
             : "תהיה מפקד הפלוגה. אחרי הכניסה תקבל קוד שמחלקות יכולות להצטרף איתו."}
@@ -633,7 +633,7 @@ function CreateUnitForm({ onSuccess, onBack, googleUserId }: {
           <input type="text" dir="ltr" value={joinCode}
             onChange={e => setJoinCode(e.target.value.toUpperCase())}
             placeholder="מקבלים ממפקד הפלוגה" className={inputCls} />
-          <p className="text-xs text-gray-400 mt-1">בלי קוד המחלקה תעבוד לבד. אפשר להצטרף לפלוגה גם מאוחר יותר.</p>
+          <p className="text-xs text-gray-500 mt-1">בלי קוד המחלקה תעבוד לבד. אפשר להצטרף לפלוגה גם מאוחר יותר.</p>
         </div>
       )}
       <div>
@@ -643,7 +643,7 @@ function CreateUnitForm({ onSuccess, onBack, googleUserId }: {
             onChange={e => setPassword(e.target.value)}
             placeholder="לפחות 6 תווים" className={inputCls} autoComplete="new-password" />
           <button type="button" onClick={() => setShowPw(v => !v)}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 cursor-pointer">
+            className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 hover:text-gray-600 cursor-pointer">
             {showPw ? "הסתר" : "הצג"}
           </button>
         </div>
@@ -660,8 +660,8 @@ function CreateUnitForm({ onSuccess, onBack, googleUserId }: {
         {submitting ? "יוצר מסגרת..." : "צור מסגרת וכנס"}
       </button>
       <button type="button" onClick={onBack}
-        className="w-full text-xs text-gray-400 hover:text-gray-600 transition-colors cursor-pointer">
-        ← חזרה
+        className="w-full text-xs text-gray-500 hover:text-gray-600 transition-colors cursor-pointer">
+        → חזרה
       </button>
     </form>
   );
@@ -861,7 +861,7 @@ function LoginPageInner() {
       <GoogleButton />
       <div className="flex items-center gap-3">
         <div className="flex-1 h-px bg-gray-200" />
-        <span className="text-xs text-gray-400">או</span>
+        <span className="text-xs text-gray-500">או</span>
         <div className="flex-1 h-px bg-gray-200" />
       </div>
       <PasswordLoginForm
@@ -870,7 +870,7 @@ function LoginPageInner() {
         onError={msg => setState({ mode: "error", errorMessage: msg })}
       />
       <div className="border-t border-gray-100 pt-3 text-center">
-        <span className="text-xs text-gray-400">פעם ראשונה? </span>
+        <span className="text-xs text-gray-500">פעם ראשונה? </span>
         <button
           onClick={() => setState({ mode: "register-choice" })}
           className="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"

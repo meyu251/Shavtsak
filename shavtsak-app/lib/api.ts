@@ -24,14 +24,19 @@ export class ApiError extends Error {
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = getToken();
-  const res = await fetch(`${getApiBase()}${path}`, {
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBase()}${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+    });
+  } catch {
+    throw new ApiError("אין חיבור לשרת. בדקו את הרשת ונסו שוב.", 0);
+  }
   if (res.status === 401 && token && typeof window !== "undefined" && (!path.startsWith("/auth/") || path === "/auth/me")) {
     // התחברות שפג תוקפה (או מ-DB אחר) — מנקים ושולחים למסך הכניסה במקום להציג דף שבור
     localStorage.removeItem("shavtsak_token");
@@ -42,7 +47,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     const err = await res.json().catch(() => ({}));
     const { detail, code, current } = err as { detail?: unknown; code?: string; current?: Assignment | null };
     // 422 של FastAPI מחזיר רשימה, לא טקסט
-    throw new ApiError(typeof detail === "string" ? detail : res.status === 422 ? "אחד הערכים לא תקין" : `שגיאה ${res.status}`,
+    throw new ApiError(typeof detail === "string" ? detail : res.status === 422 ? "אחד הערכים לא תקין" : `הפעולה לא הצליחה (שגיאה ${res.status}). נסו שוב.`,
       res.status, code, current);
   }
   return res.json() as Promise<T>;

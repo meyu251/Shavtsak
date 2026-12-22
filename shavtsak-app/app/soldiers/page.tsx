@@ -16,7 +16,7 @@ import { DetailPanel } from "@/components/soldiers/DetailPanel";
 import { Field, inputCls } from "@/components/soldiers/FormHelpers";
 import {
   DndContext, closestCenter, DragEndEvent,
-  PointerSensor, TouchSensor, useSensor, useSensors,
+  MouseSensor, TouchSensor, useSensor, useSensors,
 } from "@dnd-kit/core";
 import {
   SortableContext, verticalListSortingStrategy, useSortable, arrayMove,
@@ -122,7 +122,7 @@ export default function SoldiersPage() {
   const [codes, setCodes] = useState<api.UnitCodes>({ signupCode: null, joinCode: null });
 
   const sectionSensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
 
@@ -146,7 +146,15 @@ export default function SoldiersPage() {
         setMenuOrder(merged);
       })
       .catch(() => showToast('שגיאה בטעינת הנתונים'))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        // הודעה שנשמרה לפני טעינה מחדש של הדף (הצטרפות לפלוגה)
+        const flash = sessionStorage.getItem('shavtsak_flash');
+        if (flash) {
+          sessionStorage.removeItem('shavtsak_flash');
+          showToast(flash, 'success');
+        }
+      });
   }, []);
 
 
@@ -215,8 +223,9 @@ export default function SoldiersPage() {
       }
       setShowForm(false);
       setEditingSoldier(null);
-    } catch {
-      showToast('שגיאה בשמירת החייל');
+      showToast(editingSoldier ? 'הפרטים נשמרו' : `${form.firstName} ${form.lastName} נוסף לרשימה`, 'success');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'הפרטים לא נשמרו. נסו שוב.');
     } finally {
       setSaving(false);
     }
@@ -228,8 +237,8 @@ export default function SoldiersPage() {
       setSoldiers(prev => prev.filter(s => s.id !== id));
       if (selectedId === id) setSelectedId(null);
       setConfirmDelete(null);
-    } catch {
-      showToast('שגיאה במחיקת החייל');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'המחיקה לא הצליחה. נסו שוב.');
     }
   }
 
@@ -303,6 +312,7 @@ export default function SoldiersPage() {
   async function handleJoinCompany(e: React.FormEvent) {
     e.preventDefault();
     if (!viewer?.sectionId || !joinCode.trim()) return;
+    if (!window.confirm('להצטרף לפלוגה? המשימות, השיבוצים ואנשי הקשר יעברו לפלוגה. מפקד הפלוגה ינהל את המשימות ויראה את החיילים. רק מפקד הפלוגה יוכל לנתק את המחלקה.')) return;
     setJoining(true);
     try {
       await api.joinCompany(viewer.sectionId, joinCode.trim());
@@ -310,6 +320,7 @@ export default function SoldiersPage() {
       const me = await api.getMe();
       const token = localStorage.getItem('shavtsak_token');
       if (token) saveSession(token, me);
+      sessionStorage.setItem('shavtsak_flash', 'המחלקה הצטרפה לפלוגה');
       window.location.reload();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'שגיאה בהצטרפות לפלוגה');
@@ -340,11 +351,17 @@ export default function SoldiersPage() {
     const soldier = soldiers.find(s => s.id === memberToAdd);
     if (!soldier) return;
     if (soldier.sectionId && soldier.sectionId !== sectionModal.id) {
-      const ok = confirm(`החייל משוייך כבר למחלקה אחרת. להעביר אותו למחלקה ${sectionModal.name}?`);
+      const ok = confirm(`${fullName(soldier)} כבר משויך ל${sections.find(s => s.id === soldier.sectionId)?.name ?? 'מחלקה אחרת'}. להעביר ל${sectionModal.name}?`);
       if (!ok) return;
     }
-    const updated = await api.updateSoldier(soldier.id, { ...soldier, sectionId: sectionModal.id });
-    setSoldiers(prev => prev.map(s => s.id === updated.id ? updated : s));
+    try {
+      const updated = await api.updateSoldier(soldier.id, { ...soldier, sectionId: sectionModal.id });
+      setSoldiers(prev => prev.map(s => s.id === updated.id ? updated : s));
+      setMemberToAdd('');
+      showToast(`${fullName(soldier)} עבר ל${sectionModal.name}`, 'success');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'ההעברה לא הצליחה. נסו שוב.');
+    }
   }
 
   // ── Grant / revoke extra permission ───────────────────────────────────────
@@ -376,11 +393,11 @@ export default function SoldiersPage() {
   );
 
   const headerActions = viewer ? (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-1 items-center gap-2">
       {canAddSoldier(viewer) && (
         <button
           onClick={openAddForm}
-          className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+          className="flex-1 min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
         >
           + הוסף חייל
         </button>
@@ -388,7 +405,7 @@ export default function SoldiersPage() {
       {viewer.permissionLevel === 'company_commander' && (
         <button
           onClick={() => { setShowAddSectionModal(true); setNewSectionName(''); }}
-          className="bg-purple-500 hover:bg-purple-600 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+          className="flex-1 min-h-[44px] bg-purple-600 hover:bg-purple-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
         >
           + הוסף מחלקה
         </button>
@@ -410,7 +427,7 @@ export default function SoldiersPage() {
       <div className="flex flex-1 max-w-7xl mx-auto w-full px-4 py-4 gap-4">
 
         {/* ── Left Panel: Sections + Search ────────────────────────────────── */}
-        <aside className={`w-72 flex-shrink-0 flex-col gap-3 ${selected || mobileShowList ? 'hidden md:flex' : 'flex'}`}>
+        <aside className={`w-full md:w-72 flex-shrink-0 flex-col gap-3 ${selected || mobileShowList ? 'hidden md:flex' : 'flex'}`}>
 
           {/* Unit codes: soldiers' signup code (commanders) + section join code (company commander) */}
           {(codes.signupCode || codes.joinCode) && (
@@ -421,7 +438,7 @@ export default function SoldiersPage() {
                     <span className="font-medium text-gray-700">קוד חיילים</span>
                     {canRotateCodes && (
                       <button type="button" onClick={() => handleRotate('signup')}
-                        className="text-xs text-gray-400 hover:text-gray-700 cursor-pointer">החלף קוד</button>
+                        className="text-xs text-gray-500 hover:text-gray-700 cursor-pointer">החלף קוד</button>
                     )}
                   </div>
                   <div dir="ltr" data-testid="signup-code" className="font-mono text-lg tracking-widest text-blue-700 my-1">{codes.signupCode}</div>
@@ -433,7 +450,7 @@ export default function SoldiersPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-gray-700">קוד הצטרפות מחלקות</span>
                     <button type="button" onClick={() => handleRotate('join')}
-                      className="text-xs text-gray-400 hover:text-gray-700 cursor-pointer">החלף קוד</button>
+                      className="text-xs text-gray-500 hover:text-gray-700 cursor-pointer">החלף קוד</button>
                   </div>
                   <div dir="ltr" data-testid="join-code" className="font-mono text-lg tracking-widest text-purple-700 my-1">{codes.joinCode}</div>
                   <div className="text-xs text-gray-500">רק למפקדי מחלקות: מצרף מחלקה עצמאית לפלוגה, והמפקד שלה מקבל ניהול על המחלקה. לא לשלוח לחיילים.</div>
@@ -469,7 +486,7 @@ export default function SoldiersPage() {
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-2">
             <div className="flex items-center justify-between px-2 mb-2">
               <div className="text-sm font-medium text-gray-700">מחלקות</div>
-              <div className="text-xs text-gray-400">לחץ לפתיחה</div>
+              <div className="text-xs text-gray-500">לחץ לפתיחה</div>
             </div>
             <DndContext sensors={sectionSensors} collisionDetection={closestCenter} onDragEnd={handleSectionDragEnd}>
               <SortableContext items={menuOrder} strategy={verticalListSortingStrategy}>
@@ -520,7 +537,7 @@ export default function SoldiersPage() {
             onClick={() => setMobileShowList(false)}
             className="md:hidden mb-3 flex items-center gap-1 text-blue-600 text-sm font-medium cursor-pointer"
           >
-            ← חזרה למחלקות
+            → חזרה למחלקות
           </button>
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
             {currentSection && (
@@ -532,7 +549,7 @@ export default function SoldiersPage() {
               </div>
             )}
             {activeFiltered.length === 0 && inactiveFiltered.length === 0 ? (
-              <p className="text-center text-gray-400 text-sm py-8">אין חיילים</p>
+              <p className="text-center text-gray-500 text-sm py-8">אין חיילים</p>
             ) : (
               <ul className="divide-y divide-gray-100">
                 {[...activeFiltered, ...inactiveFiltered].map(s => {
@@ -549,7 +566,7 @@ export default function SoldiersPage() {
                       <div className="min-w-0">
                         <p className="font-medium text-sm text-gray-800 truncate">{fullName(s)}</p>
                         {sectionName && (
-                          <p className="text-xs text-gray-400 truncate">{sectionName}</p>
+                          <p className="text-xs text-gray-500 truncate">{sectionName}</p>
                         )}
                       </div>
                       <span className={`text-xs px-1.5 py-0.5 rounded-full flex-shrink-0 ${
@@ -574,12 +591,12 @@ export default function SoldiersPage() {
               onClick={() => { setSelectedId(null); setMobileShowList(true); }}
               className="md:hidden mb-3 flex items-center gap-1 text-blue-600 text-sm font-medium cursor-pointer"
             >
-              ← חזרה לרשימה
+              → חזרה לרשימה
             </button>
           )}
           {!selected ? (
             <div className="h-full flex items-center justify-center">
-              <div className="text-center text-gray-400">
+              <div className="text-center text-gray-500">
                 <div className="text-5xl mb-3">👈</div>
                 <p>בחר חייל מהרשימה לצפייה בפרטים</p>
               </div>
@@ -722,8 +739,8 @@ export default function SoldiersPage() {
       {/* ── Confirm Delete Modal ─────────────────────────────────────────────── */}
       {confirmDelete && (
         <Modal onClose={() => setConfirmDelete(null)}>
-          <h3 className="text-lg font-bold mb-2">אישור מחיקה</h3>
-          <p className="text-gray-600 mb-4">האם למחוק את החייל? פעולה זו לא ניתנת לביטול.</p>
+          <h3 className="text-lg font-bold mb-2">למחוק את {selected ? fullName(selected) : 'החייל'}?</h3>
+          <p className="text-gray-600 mb-4">השם יוסר מכל השיבוצים, כולל ימים שעברו. אי אפשר לשחזר. למי שעזב זמנית עדיף לבטל את הסימון «חייל פעיל» בעריכה.</p>
           <div className="flex gap-3">
             <button onClick={() => handleDelete(confirmDelete)}
               className="flex-1 bg-red-600 hover:bg-red-700 text-white py-2 rounded-lg font-medium">
@@ -782,7 +799,7 @@ export default function SoldiersPage() {
                 </div>
               ))}
               {soldiers.filter(s => s.sectionId === sectionModal.id).length === 0 && (
-                <div className="text-sm text-gray-400">אין חיילים במחלקה זו</div>
+                <div className="text-sm text-gray-500">אין חיילים במחלקה זו</div>
               )}
             </div>
           ) : (
@@ -799,7 +816,7 @@ export default function SoldiersPage() {
               <div>
                 <label className="block text-sm text-gray-700 mb-1">הוסף חייל למחלקה</label>
                 <div className="flex gap-2">
-                  <select value={memberToAdd} onChange={e => setMemberToAdd(e.target.value)} className="flex-1 border px-2 py-1 rounded">
+                  <select value={memberToAdd} onChange={e => setMemberToAdd(e.target.value)} className="flex-1 min-w-0 border border-gray-300 px-2 py-1 rounded">
                     <option value="">בחר חייל...</option>
                     {soldiers.map(s => (
                       <option key={s.id} value={s.id}>{fullName(s)}{s.sectionId ? ` — ${sections.find(sec => sec.id === s.sectionId)?.name ?? ''}` : ''}</option>

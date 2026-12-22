@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Soldier } from "@/lib/types";
 import { fullName, PERMISSION_LEVEL_LABELS } from "@/lib/permissions";
-import { startImpersonation, stopImpersonation, getImpersonationOriginal } from "@/lib/useAuth";
+import { startImpersonation, getImpersonationOriginal } from "@/lib/useAuth";
+import ImpersonationBar from "@/components/ImpersonationBar";
 import { impersonate, getPublicSoldiers, PublicSoldier } from "@/lib/api";
 
 interface AppHeaderProps {
@@ -63,33 +64,17 @@ export default function AppHeader({
     window.location.assign("/");
   }
 
-  function handleStopImpersonation() {
-    stopImpersonation();
-    window.location.assign("/");
-  }
-
   return (
     <header className="bg-gray-900 text-white shadow-lg flex-shrink-0">
-      {/* סרגל התחזות */}
-      {originalUser && (
-        <div className="bg-amber-500 text-amber-950 px-4 py-1.5 flex items-center justify-between text-sm font-medium">
-          <span>מתחזה כ: {currentUser.firstName} {currentUser.lastName}</span>
-          <button
-            onClick={handleStopImpersonation}
-            className="underline hover:no-underline cursor-pointer"
-          >
-            חזרה ל-{originalUser.firstName} {originalUser.lastName}
-          </button>
-        </div>
-      )}
+      <ImpersonationBar />
 
-      <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3">
+      <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-3">
         {/* Back + title */}
         <div className="flex items-center gap-3 flex-1 min-w-0">
           {backHref && (
             <>
-              <Link href={backHref} className="text-gray-400 hover:text-white transition-colors text-sm whitespace-nowrap">
-                {backLabel ?? '← ראשי'}
+              <Link href={backHref} className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors text-sm whitespace-nowrap">
+                {backLabel ?? '→ ראשי'}
               </Link>
               <span className="text-gray-600">|</span>
             </>
@@ -98,7 +83,7 @@ export default function AppHeader({
         </div>
 
         {/* Extra actions */}
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {actions && <div className="flex items-center gap-2 order-last w-full sm:order-none sm:w-auto [&>button]:flex-1">{actions}</div>}
 
         {/* User info + dev panel + logout */}
         <div className="flex items-center gap-3 flex-shrink-0">
@@ -166,7 +151,7 @@ export default function AppHeader({
 
           <button
             onClick={onLogout}
-            className="text-gray-400 hover:text-white text-xs border border-gray-600 hover:border-gray-400 px-2 py-1 rounded transition-colors whitespace-nowrap cursor-pointer"
+            className="hidden sm:block text-gray-300 hover:text-white text-xs border border-gray-600 hover:border-gray-400 px-2 py-1 rounded transition-colors whitespace-nowrap cursor-pointer"
           >
             יציאה
           </button>

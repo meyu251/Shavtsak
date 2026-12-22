@@ -76,8 +76,8 @@ export default function TasksPage() {
       showToast(archived ? `המשימה עברה לארכיון. ${keptAssignments} שיבוצים נשמרו` : 'המשימה נמחקה', 'success');
       setTasks(prev => prev.filter(t => t.id !== id));
       setConfirmDelete(null);
-    } catch {
-      showToast('שגיאה במחיקת המשימה');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'המחיקה לא הצליחה. נסו שוב.');
     }
   }
 
@@ -88,7 +88,8 @@ export default function TasksPage() {
   function formatDuration(start: string, end: string) {
     const [sh, sm] = start.split(':').map(Number);
     const [endH, em] = end.split(':').map(Number);
-    const eh = endH < sh || (endH === sh && em < sm) ? endH + 24 : endH;
+    // סוף שאינו אחרי ההתחלה = למחרת (07:00–07:00 היא יממה)
+    const eh = endH < sh || (endH === sh && em <= sm) ? endH + 24 : endH;
     const totalMin = (eh * 60 + em) - (sh * 60 + sm);
     const h = Math.floor(totalMin / 60);
     const m = totalMin % 60;
@@ -112,7 +113,7 @@ export default function TasksPage() {
         actions={
           <button
             onClick={() => { setShowForm(true); setEditingTask(null); setForm(emptyForm()); }}
-            className="bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+            className="min-h-[44px] bg-green-700 hover:bg-green-800 text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
           >
             + הוסף משימה
           </button>
@@ -232,7 +233,7 @@ export default function TasksPage() {
                     />
                     <div>
                       <div className="text-sm font-medium text-gray-700">שיבוץ שעתי</div>
-                      <div className="text-xs text-gray-400">
+                      <div className="text-xs text-gray-500">
                         {form.hourly
                           ? 'כשבוחרים חייל, שום שעה לא מסומנת — מסמנים ידנית כל שעה'
                           : 'כשבוחרים חייל, כל שעות המשמרת מסומנות אוטומטית (ניתן לפצל ידנית)'}
@@ -266,8 +267,8 @@ export default function TasksPage() {
         {confirmDelete && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full">
-              <h3 className="text-lg font-bold mb-2">אישור מחיקה</h3>
-              <p className="text-gray-600 mb-4">האם למחוק את המשימה? אם כבר היו לה שיבוצים, הם יישמרו והמשימה תעבור לארכיון.</p>
+              <h3 className="text-lg font-bold mb-2">למחוק את «{tasks.find(t => t.id === confirmDelete)?.name}»?</h3>
+              <p className="text-gray-600 mb-4">המשימה תוסר מהרשימה ולא יהיה אפשר לשבץ אליה. שיבוצים שכבר נעשו יישמרו ויופיעו בימים שבהם שובצה.</p>
               <div className="flex gap-3">
                 <button
                   onClick={() => handleDelete(confirmDelete)}
@@ -288,7 +289,7 @@ export default function TasksPage() {
 
         {/* Task Cards */}
         {tasks.length === 0 ? (
-          <div className="text-center text-gray-400 py-16">אין משימות מוגדרות</div>
+          <div className="text-center text-gray-500 py-16">אין משימות מוגדרות</div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {tasks.map(task => (
@@ -298,13 +299,13 @@ export default function TasksPage() {
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleEdit(task)}
-                      className="text-blue-600 hover:text-blue-800 text-sm font-medium"
+                      className="min-h-[44px] px-3 text-blue-700 hover:text-blue-900 text-sm font-medium cursor-pointer"
                     >
                       ערוך
                     </button>
                     <button
                       onClick={() => setConfirmDelete(task.id)}
-                      className="text-red-500 hover:text-red-700 text-sm font-medium"
+                      className="min-h-[44px] px-3 text-red-700 hover:text-red-900 text-sm font-medium cursor-pointer"
                     >
                       מחק
                     </button>
@@ -315,7 +316,7 @@ export default function TasksPage() {
                   <div className="flex items-center gap-2">
                     <span>🕐</span>
                     <span dir="ltr" className="font-medium">{task.startTime} – {task.endTime}</span>
-                    <span className="text-gray-400">({formatDuration(task.startTime, task.endTime)})</span>
+                    <span className="text-gray-500">({formatDuration(task.startTime, task.endTime)})</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span>👤</span>
