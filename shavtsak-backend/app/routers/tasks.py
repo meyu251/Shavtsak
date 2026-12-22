@@ -45,6 +45,13 @@ def update_task(task_id: str, body: schemas.TaskUpdate, db: Session = Depends(ge
     company_id = get_actor_company_id(actor, db)
     if task.company_id != company_id:
         raise HTTPException(status_code=403, detail="אין הרשאה")
+    hours_changed = (body.startTime, body.endTime) != (task.startTime, task.endTime)
+    if hours_changed and db.query(models.Assignment).filter(models.Assignment.taskId == task_id).first():
+        # שיבוצים קיימים נעשו על השעות הישנות: המשימה הישנה עוברת לארכיון איתם, והחדשה מחליפה אותה
+        audit.record(db, actor, "task.replace", task_id, old=[task.startTime, task.endTime], new=[body.startTime, body.endTime])
+        task.archived_at = datetime.now(timezone.utc)
+        task = models.TaskTemplate(company_id=company_id)
+        db.add(task)
     for field, value in body.model_dump().items():
         setattr(task, field, value)
     db.commit()

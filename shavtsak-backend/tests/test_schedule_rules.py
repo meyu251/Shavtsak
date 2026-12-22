@@ -166,6 +166,19 @@ def test_schedule_queries_do_not_grow_with_history(login):
     assert counts[0] == counts[1] <= 20
 
 
+# ── changing hours of a scheduled task ───────────────────────────────────────
+
+def test_changing_hours_keeps_existing_assignments_as_they_were(login):
+    cmdr = login(COMPANY_CMDR)
+    old = next(t for t in cmdr.get("/tasks").json() if t["id"] == "1")
+    a = put(cmdr, "1", ["5"])
+    renamed = cmdr.put("/tasks/1", json={**old, "name": "סיור מוקדם"}).json()
+    assert renamed["id"] == "1"
+    new = cmdr.put("/tasks/1", json={**old, "startTime": "18:00", "endTime": "22:00"}).json()
+    assert new["id"] != "1" and "1" not in {t["id"] for t in cmdr.get("/tasks").json()}
+    assert cmdr.get(f"/assignments?date={DAY}").json()[0]["slots"] == a["slots"]
+
+
 # ── copy ─────────────────────────────────────────────────────────────────────
 
 def test_copy_day(login):

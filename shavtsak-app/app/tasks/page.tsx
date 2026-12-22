@@ -48,7 +48,8 @@ export default function TasksPage() {
     try {
       if (editingTask) {
         const updated = await api.updateTask(editingTask.id, form);
-        setTasks(prev => prev.map(t => t.id === updated.id ? updated : t));
+        setTasks(prev => prev.map(t => t.id === editingTask.id ? updated : t));
+        if (updated.id !== editingTask.id) showToast('השעות החדשות יחולו על שיבוצים חדשים. ימים שכבר שובצו נשארו עם השעות הקודמות', 'success');
       } else {
         const created = await api.addTask(form);
         setTasks(prev => [...prev, created]);
