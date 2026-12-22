@@ -123,6 +123,7 @@ export function DetailPanel({
           <InfoRow label="תפקיד" value={soldier.role} />
           <InfoRow label="מחלקה" value={sectionName} />
           <InfoRow label="מייל" value={soldier.email || "—"} ltr />
+          {soldier.address && <InfoRow label="כתובת" value={soldier.address} />}
         </SectionBlock>
 
         {/* Private info — permission-gated */}
@@ -135,7 +136,6 @@ export function DetailPanel({
               <InfoRow label="מספר אישי" value={soldier.personalNumber || "—"} ltr />
               <InfoRow label="תעודת זהות" value={soldier.idNumber || "—"} ltr />
               <InfoRow label="תאריך לידה" value={soldier.birthDate ? formatDate(soldier.birthDate) : "—"} />
-              <InfoRow label="כתובת" value={soldier.address || "—"} />
             </>
           ) : (
             <p className="text-sm text-gray-500 italic">

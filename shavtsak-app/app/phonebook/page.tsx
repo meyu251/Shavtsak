@@ -29,7 +29,7 @@ import { showToast } from "@/components/Toast";
  * - `loading` - Loading state during initial data fetch
  * 
  * Permissions:
- * - Full details (ID, birth date, address) shown only if `canSeeFullDetails()` returns true
+ * - Address shown whenever the server sends it (whole unit, decision 3); ID, personal number and birth date only if `canSeeFullDetails()`
  * - Add/delete extra contacts only if `canAccessSoldierManagement()` returns true
  * 
  * @returns {React.ReactElement} The phonebook interface with search, listings, and detail modal
@@ -225,6 +225,14 @@ export default function PhonebookPage() {
                   <span className="font-medium" dir="ltr">{selected.phone}</span>
                 </div>
 
+                {/* כתובת — גלויה לכל היחידה (טרמפים), כשהשרת שלח אותה */}
+                {selected.address && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-gray-500 flex-shrink-0">כתובת</span>
+                    <span className="font-medium text-left">{selected.address}</span>
+                  </div>
+                )}
+
                 {/* פרטים מלאים — למי שיש הרשאה, כל שדה תמיד מוצג (עם — לריקים) */}
                 {fullDetails && (
                   <>
@@ -239,10 +247,6 @@ export default function PhonebookPage() {
                     <div className="flex justify-between">
                       <span className="text-gray-500">תאריך לידה</span>
                       <span className="font-medium" dir="ltr">{selected.birthDate || '—'}</span>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-gray-500 flex-shrink-0">כתובת</span>
-                      <span className="font-medium text-left">{selected.address || '—'}</span>
                     </div>
                   </>
                 )}
