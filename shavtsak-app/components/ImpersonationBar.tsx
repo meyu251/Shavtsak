@@ -16,7 +16,6 @@ export default function ImpersonationBar() {
     setOriginal(getImpersonationOriginal());
     try {
       const raw = localStorage.getItem("shavtsak_current_user");
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage after hydration
       if (raw) setName(fullName(JSON.parse(raw) as Soldier));
     } catch { /* בלי שם */ }
   }, []);

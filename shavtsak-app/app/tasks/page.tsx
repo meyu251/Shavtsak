@@ -6,6 +6,7 @@ import * as api from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 import AppHeader from "@/components/AppHeader";
 import { showToast } from "@/components/Toast";
+import { shiftMinutes } from "@/lib/roster";
 
 const emptyForm = (): Omit<TaskTemplate, 'id'> => ({
   name: '',
@@ -86,15 +87,13 @@ export default function TasksPage() {
   }
 
   function formatDuration(start: string, end: string) {
-    const [sh, sm] = start.split(':').map(Number);
-    const [endH, em] = end.split(':').map(Number);
-    // סוף שאינו אחרי ההתחלה = למחרת (07:00–07:00 היא יממה)
-    const eh = endH < sh || (endH === sh && em <= sm) ? endH + 24 : endH;
-    const totalMin = (eh * 60 + em) - (sh * 60 + sm);
+    // 23:59 = חצות, וסוף שאינו אחרי ההתחלה = למחרת (כמו השרת)
+    const totalMin = shiftMinutes(start, end);
     const h = Math.floor(totalMin / 60);
     const m = totalMin % 60;
     return m > 0 ? `${h} שעות ו-${m} דק'` : `${h} שעות`;
   }
+
 
   if (!currentUser) return null;
   if (loading) return (
