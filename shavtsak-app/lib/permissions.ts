@@ -9,22 +9,40 @@ export function fullName(s: Soldier) {
  * כתובת, טלפון, דרגה ותפקיד גלויים לכל הפלוגה; השרת שולח null בשדות שמוסתרים.
  */
 export function canSeeFullDetails(viewer: Soldier, target: Soldier): boolean {
-  if (viewer.permissionLevel === 'company_commander') return true;
+  if (viewer.id === target.id || viewer.permissionLevel === 'company_commander') return true;
   if (viewer.extraPermissions.includes('extended_data')) return true;
-  if (
-    viewer.permissionLevel === 'section_commander' &&
-    viewer.sectionId !== null &&
-    viewer.sectionId === target.sectionId
-  ) return true;
-  return false;
+  if (!sameSection(viewer, target)) return false;
+  return viewer.permissionLevel === 'section_commander'
+    || (viewer.extraPermissions.includes('management') && outranks(viewer, target));
 }
 
-/** האם הצופה יכול לערוך פרטי חייל? מ"מ יכול לערוך חיילים במחלקתו בלבד. */
+const LEVEL_RANK: Record<PermissionLevel, number> = { soldier: 0, section_commander: 1, company_commander: 2 };
+
+function sameSection(a: Soldier, b: Soldier): boolean {
+  return a.sectionId !== null && a.sectionId === b.sectionId;
+}
+
+/**
+ * האם הצופה מעל היעד? מקביל ל-outranks בשרת (app/permissions.py).
+ * מפקד פלוגה מעל כולם. בעל הרשאת ניהול (חייל) מעל כל חייל, גם בעל ניהול אחר, אבל לא מעל מפקד.
+ */
+export function outranks(viewer: Soldier, target: Soldier): boolean {
+  if (viewer.permissionLevel === 'company_commander') return true;
+  const viewerRank = LEVEL_RANK[viewer.permissionLevel] ?? 0;
+  const targetRank = LEVEL_RANK[target.permissionLevel] ?? 0;
+  if (viewer.extraPermissions.includes('management') && viewerRank === 0) return targetRank === 0;
+  return viewerRank > targetRank;
+}
+
+/**
+ * האם הצופה יכול לערוך פרטי חייל אחר (כולל מחלקה, סטטוס והרשאות)?
+ * מפקד מחלקה ובעל הרשאת ניהול: רק במחלקה שלהם ורק מי שמתחתיהם (החלטה 4).
+ */
 export function canEditSoldier(viewer: Soldier, target?: Soldier): boolean {
   if (viewer.permissionLevel === 'company_commander') return true;
-  if (viewer.extraPermissions.includes('management')) return true;
-  if (viewer.permissionLevel === 'section_commander' && target) {
-    return viewer.sectionId !== null && viewer.sectionId === target.sectionId;
+  if (!target) return false;
+  if (viewer.permissionLevel === 'section_commander' || viewer.extraPermissions.includes('management')) {
+    return sameSection(viewer, target) && (viewer.id === target.id || outranks(viewer, target));
   }
   return false;
 }
@@ -37,13 +55,11 @@ export function canAddSoldier(viewer: Soldier): boolean {
   );
 }
 
-/** האם הצופה יכול למחוק חייל? מ"מ יכול למחוק חיילים במחלקתו בלבד. */
+/** האם הצופה יכול למחוק חייל? מ"מ: רק מי שמתחתיו במחלקתו. בעל הרשאת ניהול לא מוחק. */
 export function canDeleteSoldier(viewer: Soldier, target?: Soldier): boolean {
+  if (!target || viewer.id === target.id) return false;
   if (viewer.permissionLevel === 'company_commander') return true;
-  if (viewer.permissionLevel === 'section_commander' && target) {
-    return viewer.sectionId !== null && viewer.sectionId === target.sectionId;
-  }
-  return false;
+  return viewer.permissionLevel === 'section_commander' && sameSection(viewer, target) && outranks(viewer, target);
 }
 
 /** האם הצופה יכול לנהל הרשאות בכלל? */
@@ -56,26 +72,16 @@ export function canManagePermissions(viewer: Soldier): boolean {
 }
 
 /**
- * האם הצופה יכול להעניק הרשאה נוספת ספציפית ליעד?
- *
- * כללים:
- * - מפקד פלוגה: יכול לתת כל הרשאה לכל אחד
- * - מפקד מחלקה: יכול לתת הרשאות לחיילים במחלקה שלו בלבד
- * - כל אחד עם הרשאת ניהול: יכול לתת extended_data לחברי מחלקתו
+ * האם הצופה יכול להעניק או לבטל הרשאה נוספת ליעד? מקביל ל-can_grant_permissions בשרת.
+ * מפקד פלוגה: לכל אחד. מפקד מחלקה ובעל הרשאת ניהול: רק למי שמתחתיהם במחלקה שלהם.
  */
-export function canGrantPermission(
-  granter: Soldier,
-  target: Soldier,
-  _permission: ExtraPermission
-): boolean {
+// הפרמטר השלישי נשאר כדי שהקוראים הקיימים לא ישתנו; הכלל זהה לכל ההרשאות
+export function canGrantPermission(granter: Soldier, target: Soldier, permission?: ExtraPermission): boolean {
+  void permission;
   if (granter.id === target.id) return false;
   if (granter.permissionLevel === 'company_commander') return true;
-  // מפקד מחלקה (ובעל הרשאת ניהול): רק במחלקה שלו
-  if (
-    granter.permissionLevel === 'section_commander' ||
-    granter.extraPermissions.includes('management')
-  ) {
-    return granter.sectionId !== null && granter.sectionId === target.sectionId;
+  if (granter.permissionLevel === 'section_commander' || granter.extraPermissions.includes('management')) {
+    return sameSection(granter, target) && outranks(granter, target);
   }
   return false;
 }

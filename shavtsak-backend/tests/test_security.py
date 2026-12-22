@@ -58,12 +58,20 @@ def test_soldier_gets_only_contact_details_of_others(login):
 
 # ── acting on seniors (ARCH-05) ──────────────────────────────────────────────
 
-def test_management_acts_only_on_plain_soldiers_of_own_section(login):
+def test_management_manages_whole_own_section_except_its_commander(login):
+    """החלטה 4: כל חיילי המחלקה שלו, גם בעלי הרשאת ניהול אחרים; לא מפקד המחלקה, לא מחוץ למחלקה."""
     give(login, "5", "management")
+    give(login, "8", "management")
     s, cmdr = login(SOLDIER_S1), login(COMPANY_CMDR).soldiers()
     for target in ("1", "2", "6"):
         assert s.put(f"/soldiers/{target}", json=as_update(cmdr[target], phone="1")).status_code == 403
-    assert s.put("/soldiers/8", json=as_update(cmdr["8"], phone="1")).status_code == 200
+    for target in ("4", "8"):
+        assert s.put(f"/soldiers/{target}", json=as_update(cmdr[target], phone="1")).status_code == 200
+    assert s.put("/soldiers/4", json=as_update(cmdr["4"], extraPermissions=["schedule"])).status_code == 200
+    assert s.put("/soldiers/2", json=as_update(cmdr["2"], extraPermissions=["tasks"])).status_code == 403
+    seen = s.soldiers()
+    assert seen["8"]["personalNumber"] and seen["2"]["personalNumber"] is None and seen["6"]["personalNumber"] is None
+    assert s.delete("/soldiers/4").status_code == 403  # מחיקה נשארת למפקדים
 
 
 def test_section_commander_cannot_act_on_company_commander_in_his_section(login):

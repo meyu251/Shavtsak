@@ -72,7 +72,7 @@ def outranks(actor: models.Soldier, target: models.Soldier) -> bool:
     actor_rank = LEVEL_RANK.get(actor.permissionLevel, 0)
     target_rank = LEVEL_RANK.get(target.permissionLevel, 0)
     if "management" in extras(actor) and actor_rank == 0:
-        return target_rank == 0 and "management" not in extras(target)
+        return target_rank == 0  # כל חיילי המחלקה, גם בעלי הרשאת ניהול; לא מפקד המחלקה (החלטה 4)
     return actor_rank > target_rank
 
 
@@ -98,7 +98,9 @@ def can_see_full_details(actor: models.Soldier, target: models.Soldier) -> bool:
         return True
     if "extended_data" in extras(actor):
         return True
-    return same_section(actor, target) and (is_section_commander(actor) or "management" in extras(actor))
+    if not same_section(actor, target):
+        return False
+    return is_section_commander(actor) or ("management" in extras(actor) and outranks(actor, target))
 
 
 def can_delete_soldier(actor: models.Soldier, target: models.Soldier, db: Session) -> bool:

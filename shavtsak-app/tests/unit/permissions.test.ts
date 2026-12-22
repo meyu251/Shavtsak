@@ -53,8 +53,8 @@ describe("granting permissions", () => {
     expect(p.canChangePermissionLevel(company)).toBe(true);
     expect(p.canChangePermissionLevel(section)).toBe(false);
   });
-  // QA-25: UI offers "delete" on yourself, the server refuses (permissions.py can_delete_soldier)
-  it.fails("a commander is not offered to delete himself", () => expect(p.canDeleteSoldier(company, company)).toBe(false));
+  // QA-25, fixed in stage 5: the UI no longer offers "delete" on yourself (matches the server)
+  it("a commander is not offered to delete himself", () => expect(p.canDeleteSoldier(company, company)).toBe(false));
 });
 
 it("missingProfileFields lists only empty fields", () => {
