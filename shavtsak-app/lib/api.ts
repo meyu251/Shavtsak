@@ -3,7 +3,7 @@
  * כל פונקציה מחזירה Promise — חייבים await בשימוש.
  */
 
-import { Soldier, Section, Company, TaskTemplate, Assignment, ExtraContact, HourSlot } from "./types";
+import { Soldier, Section, Company, TaskTemplate, Assignment, ExtraContact, HourSlot, DayContext, ShiftWarning, CopyResult } from "./types";
 
 function getApiBase(): string {
   if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
@@ -13,6 +13,13 @@ function getApiBase(): string {
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("shavtsak_token");
+}
+
+/** שגיאה מהשרת. message = הטקסט להצגה; ב-409 של שיבוץ, current = הגרסה העדכנית */
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string, public current?: Assignment | null) {
+    super(message);
+  }
 }
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -33,7 +40,10 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { detail?: string }).detail ?? `שגיאה ${res.status}`);
+    const { detail, code, current } = err as { detail?: unknown; code?: string; current?: Assignment | null };
+    // 422 של FastAPI מחזיר רשימה, לא טקסט
+    throw new ApiError(typeof detail === "string" ? detail : res.status === 422 ? "אחד הערכים לא תקין" : `שגיאה ${res.status}`,
+      res.status, code, current);
   }
   return res.json() as Promise<T>;
 }
@@ -174,8 +184,9 @@ export async function deleteCompany(id: string): Promise<void> {
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
-export async function getTasks(): Promise<TaskTemplate[]> {
-  return req("GET", "/tasks");
+/** includeArchived — למסכים שמציגים שיבוצים, כדי שלשיבוץ ישן יהיה שם משימה */
+export async function getTasks(includeArchived = false): Promise<TaskTemplate[]> {
+  return req("GET", includeArchived ? "/tasks?includeArchived=true" : "/tasks");
 }
 
 export async function addTask(data: Omit<TaskTemplate, "id">): Promise<TaskTemplate> {
@@ -186,14 +197,28 @@ export async function updateTask(id: string, data: Omit<TaskTemplate, "id">): Pr
   return req("PUT", `/tasks/${id}`, data);
 }
 
-export async function deleteTask(id: string): Promise<void> {
+export async function deleteTask(id: string): Promise<{ archived: boolean; keptAssignments: number }> {
   return req("DELETE", `/tasks/${id}`);
 }
 
 // ── Assignments ───────────────────────────────────────────────────────────────
 
-export async function getAssignments(): Promise<Assignment[]> {
-  return req("GET", "/assignments");
+export async function getAssignments(from: string, to: string): Promise<Assignment[]> {
+  return req("GET", `/assignments?from=${from}&to=${to}`);
+}
+
+/** יום שלם למסך השיבוץ: שיבוצים, אזהרות ועומס 7 ימים. למשבצים בלבד. */
+export async function getDayContext(date: string): Promise<DayContext> {
+  return req("GET", `/schedule/context?date=${date}`);
+}
+
+/** אזהרות לטיוטה לפני שמירה — לא שומר */
+export async function checkAssignment(data: { date: string; taskId: string; soldierIds: string[]; slots: HourSlot[] }): Promise<ShiftWarning[]> {
+  return req("POST", "/schedule/check", data);
+}
+
+export async function copyDay(fromDate: string, toDate: string): Promise<CopyResult> {
+  return req("POST", "/schedule/copy", { fromDate, toDate });
 }
 
 export async function createAssignment(data: {
@@ -208,12 +233,13 @@ export async function createAssignment(data: {
 export async function updateAssignment(id: string, data: {
   soldierIds: string[];
   slots: HourSlot[];
+  version: number;
 }): Promise<Assignment> {
   return req("PUT", `/assignments/${id}`, data);
 }
 
-export async function deleteAssignment(id: string): Promise<void> {
-  return req("DELETE", `/assignments/${id}`);
+export async function deleteAssignment(id: string, version: number): Promise<void> {
+  return req("DELETE", `/assignments/${id}?version=${version}`);
 }
 
 // ── Contacts ──────────────────────────────────────────────────────────────────

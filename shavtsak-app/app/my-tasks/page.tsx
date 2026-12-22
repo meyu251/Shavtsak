@@ -6,29 +6,11 @@ import { fullName } from "@/lib/permissions";
 import { useAuth } from "@/lib/useAuth";
 import AppHeader from "@/components/AppHeader";
 import * as api from "@/lib/api";
-import { generateHours, isUniform, buildDisplayRows } from "@/lib/timeUtils";
+import { generateHours, isUniform, buildDisplayRows, soldierRange } from "@/lib/timeUtils";
+import { addDays, getWeekStart, todayStr } from "@/lib/dates";
 import { showToast } from "@/components/Toast";
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
-
-function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function addDays(dateStr: string, days: number): string {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const date = new Date(y, m - 1, d + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-/** Returns the Sunday of the week containing dateStr */
-function getWeekStart(dateStr: string): string {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  date.setDate(date.getDate() - date.getDay()); // getDay(): 0=Sun
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
 
 function formatDayHeader(dateStr: string): { weekday: string; dayMonth: string } {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -46,22 +28,6 @@ function formatFullDate(dateStr: string): string {
   });
 }
 
-// ── Assignment helpers ────────────────────────────────────────────────────────
-
-/** The specific hours this user is assigned to, as a display range */
-function myTimeRange(assignment: Assignment, userId: string, taskStart: string, taskEnd: string): string {
-  if (!assignment.slots?.length) return `${taskStart}–${taskEnd}`;
-  const myHours = assignment.slots
-    .filter(s => s.soldierIds.includes(userId))
-    .map(s => s.hour)
-    .sort();
-  if (!myHours.length) return `${taskStart}–${taskEnd}`;
-  const last = myHours[myHours.length - 1];
-  const toH = (Number(last.split(":")[0]) + 1) % 24;
-  const to = `${String(toH).padStart(2, "0")}:00`;
-  return `${myHours[0]}–${to}`;
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function MyTasksPage() {
@@ -74,16 +40,22 @@ export default function MyTasksPage() {
   const [viewing, setViewing] = useState<{ taskId: string; date: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const weekStart = getWeekStart(selectedDate);
+
   useEffect(() => {
-    Promise.all([api.getSoldiers(), api.getTasks(), api.getAssignments()])
-      .then(([s, t, a]) => {
-        setSoldiers(s.filter(x => x.isActive));
-        setTasks(t);
-        setAssignments(a);
-      })
-      .catch(() => showToast('שגיאה בטעינת המשימות'))
-      .finally(() => setLoading(false));
+    Promise.all([api.getSoldiers(), api.getTasks(true)])
+      .then(([s, t]) => { setSoldiers(s); setTasks(t); })
+      .catch(() => showToast('שגיאה בטעינת המשימות'));
   }, []);
+
+  useEffect(() => {
+    let current = true; // מעבר שבוע מהיר: מתעלמים מתשובה של שבוע קודם
+    api.getAssignments(weekStart, addDays(weekStart, 6))
+      .then(a => { if (current) setAssignments(a); })
+      .catch(() => { if (current) showToast('שגיאה בטעינת המשימות'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [weekStart]);
 
   const myId = currentUser?.id ?? "";
 
@@ -91,8 +63,6 @@ export default function MyTasksPage() {
     () => assignments.filter((a) => a.soldierIds.includes(myId)),
     [assignments, myId]
   );
-
-  const weekStart = useMemo(() => getWeekStart(selectedDate), [selectedDate]);
 
   const weekDates = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
@@ -147,7 +117,7 @@ export default function MyTasksPage() {
   // ── Task chip ─────────────────────────────────────────────────────────────
 
   function TaskChip({ assignment, task, compact }: { assignment: Assignment; task: TaskTemplate; compact?: boolean }) {
-    const range = myTimeRange(assignment, myId, task.startTime, task.endTime);
+    const range = soldierRange(assignment.slots, myId, task.startTime, task.endTime);
     return (
       <button
         onClick={() => setViewing({ taskId: task.id, date: assignment.date })}

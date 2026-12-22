@@ -56,8 +56,8 @@ export default function TasksPage() {
       setShowForm(false);
       setEditingTask(null);
       setForm(emptyForm());
-    } catch {
-      showToast('שגיאה בשמירת המשימה');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'שגיאה בשמירת המשימה');
     } finally {
       setSaving(false);
     }
@@ -71,7 +71,8 @@ export default function TasksPage() {
 
   async function handleDelete(id: string) {
     try {
-      await api.deleteTask(id);
+      const { archived, keptAssignments } = await api.deleteTask(id);
+      showToast(archived ? `המשימה עברה לארכיון. ${keptAssignments} שיבוצים נשמרו` : 'המשימה נמחקה', 'success');
       setTasks(prev => prev.filter(t => t.id !== id));
       setConfirmDelete(null);
     } catch {
@@ -265,7 +266,7 @@ export default function TasksPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full">
               <h3 className="text-lg font-bold mb-2">אישור מחיקה</h3>
-              <p className="text-gray-600 mb-4">האם למחוק את המשימה? שיבוצים קיימים לא יושפעו.</p>
+              <p className="text-gray-600 mb-4">האם למחוק את המשימה? אם כבר היו לה שיבוצים, הם יישמרו והמשימה תעבור לארכיון.</p>
               <div className="flex gap-3">
                 <button
                   onClick={() => handleDelete(confirmDelete)}

@@ -6,20 +6,28 @@
 import { HourSlot } from "./types";
 
 /**
- * מחזיר רשימת שעות (HH:00) מ-startTime עד endTime (לא כולל).
- * מטפל בחציית חצות (למשל 23:00–07:00).
+ * תחילת כל מקטע של עד שעה, מתחילת המשימה: 07:30–15:30 → 07:30, 08:30 ... 14:30.
+ * 23:59 נחשב לסוף היום; סוף שאינו אחרי ההתחלה = למחרת.
+ * מקביל ל-task_hours בשרת (app/services/shift_time.py) — אותם מקרי בדיקה.
  */
 export function generateHours(startTime: string, endTime: string): string[] {
-  const [sh] = startTime.split(":").map(Number);
-  const [eh] = endTime.split(":").map(Number);
-  let startH = sh;
-  let endH = eh;
-  if (endH <= startH) endH += 24;
+  const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  const start = minutes(startTime);
+  let end = endTime === "23:59" ? 24 * 60 : minutes(endTime);
+  if (end <= start) end += 24 * 60;
   const hours: string[] = [];
-  for (let h = startH; h < endH; h++) {
-    hours.push(`${String(h % 24).padStart(2, "0")}:00`);
+  for (let t = start; t < end; t += 60) {
+    hours.push(`${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`);
   }
   return hours;
+}
+
+/** הטווחים של חייל אחד לפי סדר המשמרת: "23:00–07:00", או "08:00–10:00, 12:00–13:00" */
+export function soldierRange(slots: HourSlot[] | undefined, soldierId: string, startTime: string, endTime: string): string {
+  if (!slots?.length) return `${startTime}–${endTime}`;
+  const mine = slots.map(s => ({ hour: s.hour, soldierIds: s.soldierIds.filter(id => id === soldierId) }));
+  return buildDisplayRows(mine, generateHours(startTime, endTime), endTime)
+    .filter(r => r.soldierIds.length).map(r => `${r.from}–${r.to}`).join(", ");
 }
 
 /** בדיקה האם כל השעות משובצות עם אותם חיילים בדיוק */

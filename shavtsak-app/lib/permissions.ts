@@ -103,6 +103,15 @@ export function canAccessSchedule(viewer: Soldier): boolean {
   );
 }
 
+/** את מי מותר לשבץ? מפקד מחלקה (בלי הרשאת שיבוץ): רק את המחלקה שלו. השרת שומר על שאר החיילים. */
+export function canScheduleSoldier(viewer: Soldier, target: Soldier): boolean {
+  if (!canAccessSchedule(viewer)) return false;
+  if (viewer.permissionLevel === 'section_commander' && !viewer.extraPermissions.includes('schedule')) {
+    return viewer.sectionId !== null && viewer.sectionId === target.sectionId;
+  }
+  return true;
+}
+
 /** האם הצופה יכול לגשת לניהול משימות? מפקד מחלקה עצמאית מנהל את המשימות של עצמו. */
 export function canAccessTaskManagement(viewer: Soldier): boolean {
   return (

@@ -78,6 +78,8 @@ export interface TaskTemplate {
   notes: string;
   /** true = hourly mode: select hours manually; false/undefined = block mode: default all hours */
   hourly?: boolean;
+  /** נמחקה אחרי שהיו לה שיבוצים: מוצגת רק בימים שבהם היא משובצת */
+  archived?: boolean;
 }
 
 export interface HourSlot {
@@ -89,8 +91,49 @@ export interface Assignment {
   id: string;
   date: string;        // "2026-04-12"
   taskId: string;
+  version: number;     // נשלח חזרה בשמירה; אם השתנה בינתיים השרת מחזיר 409
   soldierIds: string[]; // all assigned soldiers (union across slots, for quick lookups)
   slots?: HourSlot[];   // per-hour breakdown; absent on legacy assignments
+  warnings?: ShiftWarning[] | null; // רק בתשובה לשמירה
+}
+
+export interface Shift {
+  date: string;      // יום השבצ"ק (יום ההתחלה)
+  taskId: string;
+  taskName: string;
+  start: string;     // "2026-12-23T23:00"
+  end: string;       // "2026-12-24T07:00"
+}
+
+export interface ShiftWarning {
+  soldierId: string;
+  type: 'overlap' | 'rest';
+  restHours: number | null;
+  first: Shift;
+  second: Shift;
+}
+
+export interface SoldierLoad {
+  soldierId: string;
+  hours: number;       // 7 ימי שבצ"ק, כולל היום המוצג
+  nightHours: number;
+  shabbatHours: number;
+  shifts: Shift[];     // אתמול, היום ומחר
+}
+
+export interface DayContext {
+  date: string;
+  loadFrom: string;
+  assignments: Assignment[];
+  warnings: ShiftWarning[];
+  soldiers: SoldierLoad[];
+}
+
+export interface CopyResult {
+  created: Assignment[];
+  skipped: { taskId: string; reason: 'exists' | 'archived' | 'empty' }[];
+  dropped: { taskId: string; soldierId: string; reason: 'inactive' | 'not_allowed' }[];
+  warnings: ShiftWarning[];
 }
 
 export interface AppData {
