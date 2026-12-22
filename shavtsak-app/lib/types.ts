@@ -129,9 +129,12 @@ export interface DayContext {
 }
 
 export interface CopyResult {
-  created: Assignment[];
+  dryRun: boolean;
+  /** מה מועתק (או יועתק, בתצוגה מקדימה), לפי שעת התחלה */
+  planned: { taskId: string; soldierIds: string[]; slots: HourSlot[] }[];
+  created: Assignment[];   // ריק בתצוגה מקדימה
   skipped: { taskId: string; reason: 'exists' | 'archived' | 'empty' }[];
-  dropped: { taskId: string; soldierId: string; reason: 'inactive' | 'not_allowed' }[];
+  dropped: { taskId: string; soldierId: string; reason: 'inactive' | 'not_allowed' | 'rest' }[];
   warnings: ShiftWarning[];
 }
 

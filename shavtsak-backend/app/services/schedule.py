@@ -207,14 +207,19 @@ def to_out(a: models.Assignment, warnings: list[schemas.WarningOut] | None = Non
 
 # ── העתקת יום ───────────────────────────────────────────────────────────────
 
-def copy_day(actor: models.Soldier, company_id: str, source: str, target: str, db: Session) -> schemas.CopyOut:
-    """מעתיק לימים ריקים בלבד: משימה שכבר יש לה שיבוץ ביעד לא נדרסת אלא מדווחת כ-skipped."""
+def copy_day(actor: models.Soldier, company_id: str, source: str, target: str, db: Session,
+             dry_run: bool = False, skip_short_rest: bool = False) -> schemas.CopyOut:
+    """
+    מעתיק לימים ריקים בלבד: משימה שכבר יש לה שיבוץ ביעד לא נדרסת אלא מדווחת כ-skipped.
+    dry_run: מחשב הכול ולא שומר כלום. skip_short_rest: חייל עם אזהרת חפיפה או מנוחה לא מועתק למשימה
+    שגרמה לה (אם שתי המשימות מועתקות — מהמאוחרת). תצוגה מקדימה ושמירה עם אותן אפשרויות מחזירות אותו plan.
+    """
     allowed = editable_ids(actor, company_id, db)
     active = {r[0] for r in db.query(models.Soldier.id).filter(
         models.Soldier.id.in_(allowed), models.Soldier.isActive.is_(True))}
     taken = {a.taskId for a in load_assignments(company_id, db, target, target)}
-    out = schemas.CopyOut()
-    created = []
+    out = schemas.CopyOut(dryRun=dry_run)
+    plan: dict[str, tuple[models.TaskTemplate, Slots]] = {}
     for a in load_assignments(company_id, db, source, source):
         if a.task.archived_at is not None:
             out.skipped.append(schemas.CopySkip(taskId=a.taskId, reason="archived"))
@@ -231,18 +236,47 @@ def copy_day(actor: models.Soldier, company_id: str, source: str, target: str, d
                     out.dropped.append(schemas.CopyDrop(taskId=a.taskId, soldierId=x, reason="inactive" if x in allowed else "not_allowed"))
                 elif hour and x not in slots[hour]:
                     slots[hour].append(x)
+        plan[a.taskId] = (a.task, slots)
+
+    around_target = [a for a in load_assignments(company_id, db, *around(target, 1, 1))]
+
+    def plan_warnings() -> list[schemas.WarningOut]:
+        planned_shifts = [s for task, slots in plan.values() for s in shifts_of(target, task, slots)]
+        return warnings_for(all_shifts(around_target) + planned_shifts, {(target, t) for t in plan})
+
+    warnings = plan_warnings()
+    if skip_short_rest and warnings:
+        for w in warnings:
+            # מוציאים מהמשימה המועתקת; אם שתיהן מועתקות — מהשנייה בזמן
+            key = next(k for k in (w.second, w.first) if k.date == target and k.taskId in plan)
+            slots = plan[key.taskId][1]
+            if any(w.soldierId in ids for ids in slots.values()):
+                for ids in slots.values():
+                    if w.soldierId in ids:
+                        ids.remove(w.soldierId)
+                out.dropped.append(schemas.CopyDrop(taskId=key.taskId, soldierId=w.soldierId, reason="rest"))
+        warnings = plan_warnings()
+
+    for task_id, (task, slots) in list(plan.items()):
         if not any(slots.values()):
-            out.skipped.append(schemas.CopySkip(taskId=a.taskId, reason="empty"))
-            continue
-        new = models.Assignment(date=target, task=a.task, version=1, updated_by=actor.id)
+            out.skipped.append(schemas.CopySkip(taskId=task_id, reason="empty"))
+            del plan[task_id]
+    out.dropped = list({(d.taskId, d.soldierId): d for d in out.dropped}.values())
+    plan = dict(sorted(plan.items(), key=lambda kv: (kv[1][0].startTime, kv[0])))  # סדר קבוע: לפי שעת התחלה
+    out.planned = [schemas.PlannedOut(taskId=t, soldierIds=list(dict.fromkeys(x for ids in slots.values() for x in ids)),
+                                      slots=[schemas.HourSlotOut(hour=h, soldierIds=ids) for h, ids in slots.items() if ids])
+                   for t, (task, slots) in plan.items()]
+    out.warnings = warnings  # משימה שהתרוקנה לא מייצרת משמרות, ולכן גם לא אזהרות
+    if dry_run:
+        return out
+    created = []
+    for task, slots in plan.values():
+        new = models.Assignment(date=target, task=task, version=1, updated_by=actor.id)
         write_slots(new, slots)
         db.add(new)
         created.append(new)
-    out.dropped = list({(d.taskId, d.soldierId): d for d in out.dropped}.values())
     db.commit()
-    keys = {(a.date, a.taskId) for a in created}
     out.created = [to_out(a) for a in created]
-    out.warnings = warnings_for(all_shifts(load_assignments(company_id, db, *around(target, 1, 1))), keys)
     return out
 
 

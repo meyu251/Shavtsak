@@ -217,8 +217,16 @@ export async function checkAssignment(data: { date: string; taskId: string; sold
   return req("POST", "/schedule/check", data);
 }
 
-export async function copyDay(fromDate: string, toDate: string): Promise<CopyResult> {
-  return req("POST", "/schedule/copy", { fromDate, toDate });
+/**
+ * העתקת יום. dryRun: תצוגה מקדימה בלי שמירה. skipShortRest: לא להעתיק חייל למשימה
+ * שיוצרת לו חפיפה או מנוחה קצרה. שמירה עם אותן אפשרויות מחזירה את אותו planned.
+ */
+export async function copyDay(
+  fromDate: string,
+  toDate: string,
+  options: { dryRun?: boolean; skipShortRest?: boolean } = {},
+): Promise<CopyResult> {
+  return req("POST", "/schedule/copy", { fromDate, toDate, ...options });
 }
 
 export async function createAssignment(data: {

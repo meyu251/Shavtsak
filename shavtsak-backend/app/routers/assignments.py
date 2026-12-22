@@ -131,7 +131,8 @@ def copy(body: schemas.CopyIn, db: Session = Depends(get_db), actor: models.Sold
     if body.fromDate == body.toDate:
         raise HTTPException(status_code=422, detail="בחר שני ימים שונים")
     try:
-        return svc.copy_day(actor, svc.company_of(actor, db), str(body.fromDate), str(body.toDate), db)
+        return svc.copy_day(actor, svc.company_of(actor, db), str(body.fromDate), str(body.toDate), db,
+                            dry_run=body.dryRun, skip_short_rest=body.skipShortRest)
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="מישהו שיבץ ביום הזה באותו רגע. רענן ונסה שוב")

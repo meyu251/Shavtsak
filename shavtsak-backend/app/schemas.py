@@ -188,6 +188,8 @@ class DayContextOut(BaseModel):
 class CopyIn(BaseModel):
     fromDate: Date
     toDate: Date
+    dryRun: bool = False          # תצוגה מקדימה: מחשב ולא שומר
+    skipShortRest: bool = False   # לא להעתיק חייל למשימה שיוצרת לו חפיפה או מנוחה קצרה
 
 class CopySkip(BaseModel):
     taskId: str
@@ -196,10 +198,17 @@ class CopySkip(BaseModel):
 class CopyDrop(BaseModel):
     taskId: str
     soldierId: str
-    reason: Literal["inactive", "not_allowed"]
+    reason: Literal["inactive", "not_allowed", "rest"]
+
+class PlannedOut(BaseModel):
+    taskId: str
+    soldierIds: List[str]
+    slots: List[HourSlotOut]
 
 class CopyOut(BaseModel):
-    created: List[AssignmentOut] = []
+    dryRun: bool = False
+    planned: List[PlannedOut] = []    # מה מועתק (או יועתק, ב-dryRun)
+    created: List[AssignmentOut] = []  # ריק ב-dryRun
     skipped: List[CopySkip] = []
     dropped: List[CopyDrop] = []
     warnings: List[WarningOut] = []

@@ -231,6 +231,61 @@ def test_section_commander_copies_only_his_own(login):
     assert r["created"][0]["soldierIds"] == ["5"] and r["dropped"][0]["reason"] == "not_allowed"
 
 
+
+NEXT = "2027-01-06"
+
+
+def copy(api, **opts):
+    r = api.post("/schedule/copy", json={"fromDate": DAY, "toDate": NEXT, **opts})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def planned(r):
+    return [(p["taskId"], p["soldierIds"]) for p in r["planned"]]
+
+
+def test_copy_preview_saves_nothing_and_matches_the_real_copy(login):
+    cmdr = login(COMPANY_CMDR)
+    put(cmdr, "1", ["5", "4"])                               # 07:00-15:00
+    put(cmdr, "3", ["5"])                                    # 23:00-07:00, נגמר ב-07:00 ביום היעד
+    cmdr.put("/soldiers/4", json=as_update(cmdr.soldier("4"), isActive=False))
+    preview = copy(cmdr, dryRun=True)
+    assert preview["dryRun"] is True and preview["created"] == []
+    assert planned(preview) == [("1", ["5"]), ("3", ["5"])]
+    assert preview["dropped"] == [{"taskId": "1", "soldierId": "4", "reason": "inactive"}]
+    w = preview["warnings"]
+    assert [(x["soldierId"], x["type"], x["first"]["date"], x["second"]["taskId"]) for x in w] == [("5", "rest", DAY, "1")]
+    assert cmdr.get(f"/assignments?date={NEXT}").json() == []
+    real = copy(cmdr)
+    assert real["dryRun"] is False and planned(real) == planned(preview) and real["warnings"] == w
+    assert [(a["taskId"], a["soldierIds"]) for a in real["created"]] == planned(preview)
+
+
+def test_copy_can_leave_out_soldiers_without_enough_rest(login):
+    cmdr = login(COMPANY_CMDR)
+    put(cmdr, "1", ["5", "4"])
+    put(cmdr, "3", ["5"])
+    for dry in (True, False):
+        r = copy(cmdr, dryRun=dry, skipShortRest=True)
+        assert planned(r) == [("1", ["4"]), ("3", ["5"])] and r["warnings"] == []
+        assert r["dropped"] == [{"taskId": "1", "soldierId": "5", "reason": "rest"}]
+    assert {a["taskId"]: a["soldierIds"] for a in cmdr.get(f"/assignments?date={NEXT}").json()} == {"1": ["4"], "3": ["5"]}
+
+
+
+def test_copy_skip_between_two_copied_tasks_drops_the_later_one(login):
+    cmdr = login(COMPANY_CMDR)
+    put(cmdr, "1", ["5"])                                    # 07:00-15:00
+    put(cmdr, "2", ["5"])                                    # 15:00-23:00: אפס מנוחה
+    r = copy(cmdr, dryRun=True, skipShortRest=True)
+    assert planned(r) == [("1", ["5"])] and r["skipped"] == [{"taskId": "2", "reason": "empty"}]
+    assert r["dropped"] == [{"taskId": "2", "soldierId": "5", "reason": "rest"}]
+
+def test_copy_preview_needs_schedule_permission(login):
+    assert login(SOLDIER_S1).post("/schedule/copy", json={"fromDate": DAY, "toDate": NEXT, "dryRun": True}).status_code == 403
+
+
 def test_detached_section_leaves_future_schedule_only(login):
     cmdr = login(COMPANY_CMDR)
     past, future = put(cmdr, "1", ["5", "6"], "2026-01-01"), put(cmdr, "1", ["5", "6"], "2099-01-01")
