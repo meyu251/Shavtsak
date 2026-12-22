@@ -138,6 +138,22 @@ def test_deactivated_and_deleted_soldiers_are_signed_out(login, client):
     assert client.post("/auth/password/login", json={"identifier": SOLDIER_S1, "password": PASSWORD}).status_code == 403
 
 
+
+def test_reactivated_soldier_can_log_in_again_but_old_sessions_stay_closed(monkeypatch, login, client):
+    """החלטה 5: לא פעיל = לא נכנס, בשום דרך. החזרה לפעיל מחזירה את הכניסה; תגים מלפני ההשבתה לא חוזרים."""
+    old, cmdr = login(SOLDIER_S1), login(COMPANY_CMDR)
+    fake_google(monkeypatch, "nadav@example.test", "g-nadav")
+    claim = google_login(client).split("userId=")[1]           # החייל מחבר Google בעצמו, עם הסיסמא שלו
+    assert client.post("/auth/claim", json={"userId": claim, "personalNumber": SOLDIER_S1, "password": PASSWORD}).status_code == 200
+    assert "token=" in google_login(client)
+    cmdr.put("/soldiers/5", json=as_update(cmdr.soldier("5"), isActive=False))
+    assert "error=inactive" in google_login(client)
+    assert client.post("/auth/password/login", json={"identifier": SOLDIER_S1, "password": PASSWORD}).status_code == 403
+    cmdr.put("/soldiers/5", json=as_update(cmdr.soldier("5"), isActive=True))
+    assert old.get("/auth/me").status_code == 401
+    assert login(SOLDIER_S1).get("/auth/me").status_code == 200
+    assert "token=" in google_login(client)
+
 def test_password_reset_signs_out_old_sessions(login, client):
     old = login(SOLDIER_S1)
     code = login(COMPANY_CMDR).post("/auth/reset-code/create", json={"soldierId": "5"}).json()["code"]

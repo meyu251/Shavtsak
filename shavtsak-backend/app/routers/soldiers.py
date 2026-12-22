@@ -213,6 +213,7 @@ def update_soldier(soldier_id: str, body: schemas.SoldierUpdate, db: Session = D
         perms.forbid("אין הרשאה לערוך חייל זה")
 
     _normalize_and_check(body, db, soldier_id)
+    deactivated = manage_fields and soldier.isActive and not body.isActive
     for field in fields:
         setattr(soldier, field, getattr(body, field))
     if manage_fields:
@@ -225,6 +226,8 @@ def update_soldier(soldier_id: str, body: schemas.SoldierUpdate, db: Session = D
         for perm in set(body.extraPermissions):
             db.add(models.SoldierExtraPermission(id=str(uuid.uuid4()), soldier_id=soldier.id, permission=perm))
     user = db.query(models.User).filter(models.User.soldier_id == soldier.id).first()
+    if deactivated and user:
+        user.token_version += 1  # השבתה מנתקת את כל המכשירים; החזרה לפעיל דורשת כניסה מחדש
     if manage_fields and actor.id != soldier.id:
         audit.record(db, actor, "soldier.update", soldier.id, permissionLevel=body.permissionLevel,
                      extraPermissions=sorted(body.extraPermissions), isActive=body.isActive)
