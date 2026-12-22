@@ -77,7 +77,7 @@ def requested_slots(task: models.TaskTemplate, soldier_ids: list[str], slots: li
     return {h: ids for h, ids in out.items()}
 
 
-def merge_scope(old: Slots, new: Slots, editable: set[str]) -> Slots:
+def merge_scope(old: Slots, new: Slots, editable: set[str], db: Session) -> Slots:
     """
     מחיל רק שינויים בחיילים שמותר לערוך; כל השאר נשארים בדיוק כמו שהיו, גם אם לא נשלחו.
     חייל שאינו בתחום ולא היה בשיבוץ — שגיאה ולא התעלמות.
@@ -85,6 +85,8 @@ def merge_scope(old: Slots, new: Slots, editable: set[str]) -> Slots:
     before = {x for ids in old.values() for x in ids}
     after = {x for ids in new.values() for x in ids}
     perms.require(after - before <= editable, "אפשר לשבץ רק חיילים שלך")
+    if db.query(models.Soldier).filter(models.Soldier.id.in_(after - before), models.Soldier.isActive.is_(False)).first():
+        raise HTTPException(status_code=422, detail="אי אפשר לשבץ חייל לא פעיל")
     kept = {h: [x for x in ids if x not in editable] for h, ids in old.items()}
     hours = list(dict.fromkeys([*new, *(h for h in kept if kept[h])]))
     return {h: kept.get(h, []) + [x for x in new.get(h, []) if x in editable] for h in hours}

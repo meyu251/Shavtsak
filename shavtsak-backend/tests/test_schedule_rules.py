@@ -91,12 +91,20 @@ def test_bad_assignments_are_rejected(login, body):
     assert login(COMPANY_CMDR).post("/assignments", json={"date": DAY, "taskId": "1", **body}).status_code == 422
 
 
+def test_inactive_soldier_cannot_be_added_but_stays_where_he_was(login):
+    cmdr = login(COMPANY_CMDR)
+    a = put(cmdr, "1", ["5"])
+    cmdr.put("/soldiers/5", json=as_update(cmdr.soldier("5"), isActive=False))
+    assert cmdr.post("/assignments", json={"date": DAY, "taskId": "2", "soldierIds": ["5"]}).status_code == 422
+    assert cmdr.put(f"/assignments/{a['id']}", json={"soldierIds": ["5", "4"]}).status_code == 200
+
+
 def test_list_is_derived_from_hours(login):
     a = put(login(COMPANY_CMDR), "1", [], slots=[{"hour": "08:00", "soldierIds": ["5", "5"]}])
     assert a["soldierIds"] == ["5"]
 
 
-@pytest.mark.parametrize("bad", [{"name": " "}, {"startTime": "banana"}, {"requiredCount": -5}])
+@pytest.mark.parametrize("bad", [{"name": " "}, {"name": "a\x00b"}, {"startTime": "banana"}, {"requiredCount": -5}])
 def test_bad_tasks_are_rejected(login, bad):
     assert login(COMPANY_CMDR).post("/tasks", json={**TASK, **bad}).status_code == 422
 

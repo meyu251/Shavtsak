@@ -8,10 +8,12 @@ from datetime import date as Date
 from typing import Annotated, List, Literal, Optional
 
 # bcrypt מתעלם מכל מה שאחרי 72 בתים. האורך המינימלי נבדק ב-router עם הודעה בעברית
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Short = Annotated[str, Field(max_length=200)]
+NO_NUL = r"^[^\x00]*$"  # PostgreSQL לא שומר את התו הזה ומחזיר שגיאת שרת
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=NO_NUL)]
+Short = Annotated[str, Field(max_length=200, pattern=NO_NUL)]
+Long = Annotated[str, Field(max_length=5000, pattern=NO_NUL)]
 HHMM = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
-Password = Annotated[str, Field(max_length=72, pattern=r"^[^\x00]*$")]
+Password = Annotated[str, Field(max_length=72, pattern=NO_NUL)]
 
 
 # ── Companies ─────────────────────────────────────────────────────────────────
@@ -101,7 +103,7 @@ class TaskCreate(BaseModel):
     endTime: HHMM
     requiredCount: int = Field(1, ge=1, le=500)
     location: Short = ""
-    notes: str = Field("", max_length=5000)
+    notes: Long = ""
     hourly: bool = False
 
 class TaskUpdate(TaskCreate):
@@ -209,7 +211,7 @@ class CopyOut(BaseModel):
 class ContactCreate(BaseModel):
     name: Name
     phone: Short = ""
-    notes: str = Field("", max_length=5000)
+    notes: Long = ""
 
 class ContactUpdate(ContactCreate):
     pass

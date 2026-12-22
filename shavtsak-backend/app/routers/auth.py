@@ -53,7 +53,7 @@ def _find_soldier_by_identifier(identifier: str, db: Session):
     אחרת הכניסה הייתה נכשלת באקראי עם "פרטים שגויים".
     """
     ident = identifier.strip()
-    if not ident:
+    if not ident or "\x00" in ident:
         return None
     for field in (models.Soldier.personalNumber, models.Soldier.idNumber):
         matches = db.query(models.Soldier).filter(field == ident).all()

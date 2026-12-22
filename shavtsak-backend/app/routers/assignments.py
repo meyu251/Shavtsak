@@ -68,7 +68,7 @@ def add_assignment(body: schemas.AssignmentCreate, db: Session = Depends(get_db)
     task = _task(body.taskId, company_id, db)
     if task.archived_at is not None:
         raise HTTPException(status_code=409, detail="המשימה הועברה לארכיון")
-    slots = svc.merge_scope({}, svc.requested_slots(task, body.soldierIds, body.slots), svc.editable_ids(actor, company_id, db))
+    slots = svc.merge_scope({}, svc.requested_slots(task, body.soldierIds, body.slots), svc.editable_ids(actor, company_id, db), db)
     a = models.Assignment(date=str(body.date), task=task, version=1, updated_by=actor.id)
     svc.write_slots(a, slots)
     db.add(a)
@@ -90,7 +90,7 @@ def update_assignment(assignment_id: str, body: schemas.AssignmentUpdate, db: Se
     if body.version is not None and body.version != a.version:
         return conflict("version_conflict", "השיבוץ השתנה בינתיים. בדוק את הגרסה העדכנית ושמור שוב", a)
     slots = svc.merge_scope(svc.current_slots(a), svc.requested_slots(a.task, body.soldierIds, body.slots),
-                            svc.editable_ids(actor, company_id, db, a))
+                            svc.editable_ids(actor, company_id, db, a), db)
     svc.replace_slots(a, slots, actor, db)
     db.commit()
     return svc.to_out(a, svc.check_draft(company_id, a.date, a.task, slots, db))
