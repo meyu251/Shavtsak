@@ -11,7 +11,8 @@ import uuid
 router = APIRouter(prefix="/soldiers", tags=["soldiers"])
 
 
-SENSITIVE = ("personalNumber", "idNumber", "address", "birthDate", "email")
+# מוסתר ממי שאינו רשאי לראות פרטים מלאים. כתובת אינה ברשימה: כל הפלוגה רואה אותה (טרמפים)
+SENSITIVE = ("personalNumber", "idNumber", "birthDate", "email")
 
 
 def soldier_to_out(s: models.Soldier, viewer: models.Soldier) -> schemas.SoldierOut:

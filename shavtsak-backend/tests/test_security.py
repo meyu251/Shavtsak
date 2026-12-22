@@ -47,7 +47,9 @@ def test_soldier_gets_only_contact_details_of_others(login):
     cmdr = login(COMPANY_CMDR)
     cmdr.put("/soldiers/6", json=as_update(cmdr.soldier("6"), idNumber="312345678", address="חיפה", birthDate="2000-01-01"))
     soldiers = login(SOLDIER_S1).soldiers()
-    assert all(soldiers["6"][f] is None for f in SENSITIVE)
+    assert all(soldiers["6"][f] is None for f in SENSITIVE if f != "address")
+    # החלטה 3: כתובת גלויה לכל הפלוגה (טרמפים)
+    assert soldiers["6"]["address"] == "חיפה"
     assert soldiers["6"]["phone"] and soldiers["6"]["rank"]
     assert soldiers["5"]["personalNumber"] == SOLDIER_S1
     give(login, "5", "extended_data")

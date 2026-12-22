@@ -1,11 +1,10 @@
 """Night build: regression for ARCH-25 and tests that encode Meir's decisions 3 and 4 (NIGHT.md).
-Decision tests that still fail are xfail(strict) with reason "stage 5": the stage that implements them.
+Decisions 3 and 4 are implemented by the stage-5 commits; these tests guard them.
 """
 import pytest
 
 from tests.conftest import COMPANY_CMDR, SECTION1_CMDR, SOLDIER_S1, as_update
 
-STAGE5 = pytest.mark.xfail(strict=True, reason="stage 5: server implements Meir's decisions 3 and 4")
 
 
 def _promote_to_company_commander_inside_section1(cmdr, soldier_id="4"):
@@ -65,7 +64,6 @@ def test_decision3_soldier_does_not_see_id_birth_date_or_personal_number(login):
     assert seen["phone"] == "050-0000006" and seen["firstName"] and seen["rank"]
 
 
-@STAGE5
 def test_decision3_soldier_sees_the_address_of_others_for_rides(login):
     assert _seen_by_plain_soldier(login)["address"] == "רחוב הבדיקה 1"
 

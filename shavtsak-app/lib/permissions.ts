@@ -4,7 +4,10 @@ export function fullName(s: Soldier) {
   return `${s.firstName} ${s.lastName}`;
 }
 
-/** האם הצופה יכול לראות פרטים מלאים של היעד? */
+/**
+ * האם הצופה יכול לראות פרטים מלאים של היעד (ת"ז, מספר אישי, תאריך לידה, מייל)?
+ * כתובת, טלפון, דרגה ותפקיד גלויים לכל הפלוגה; השרת שולח null בשדות שמוסתרים.
+ */
 export function canSeeFullDetails(viewer: Soldier, target: Soldier): boolean {
   if (viewer.permissionLevel === 'company_commander') return true;
   if (viewer.extraPermissions.includes('extended_data')) return true;
