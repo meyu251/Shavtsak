@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  coverage, formatRange, gapText, rosterRows, shiftMinutes, soldierRanges, splitEvenly, statusLabel, taskBlocks,
+  coverage, dayLabel, describeWarning, formatRange, gapText, rosterRows, shareText, shiftMinutes,
+  soldierRanges, splitEvenly, statusLabel, taskBlocks, whatsappUrl,
 } from "@/lib/roster";
-import type { TaskTemplate } from "@/lib/types";
+import type { ShiftWarning, TaskTemplate } from "@/lib/types";
 
 const task = (startTime: string, endTime: string, requiredCount = 1, name = "משימה", id = "t"): TaskTemplate =>
   ({ id, name, startTime, endTime, requiredCount, location: "", notes: "", hourly: true });
@@ -114,3 +115,55 @@ describe("rows and ranges", () => {
   it("soldierRanges with no hours is empty", () => expect(soldierRanges(task("07:00", "09:00"), [], "a")).toEqual([]));
 });
 
+describe("dayLabel", () => {
+  it("weekday and day/month", () => expect(dayLabel("2026-12-23")).toBe("יום ד׳ 23/12"));
+  it("Saturday is שבת", () => expect(dayLabel("2026-12-26")).toBe("שבת 26/12"));
+});
+
+describe("shareText", () => {
+  const soldiers = [
+    { id: "1", firstName: "רועי", lastName: "דקל", phone: "050-0000001", personalNumber: "9990001", idNumber: "000000018", address: "רחוב הדוגמה 1" },
+    { id: "2", firstName: "נדב", lastName: "אורן", phone: "050-0000002", personalNumber: "9990002" },
+    { id: "3", firstName: "תומר", lastName: "הדס", phone: "050-0000003", personalNumber: "9990003" },
+  ];
+  const morning = { ...task("07:00", "15:00", 2, "סיור בוקר", "m"), hourly: false };
+  const night = task("19:00", "07:00", 1, "עמדה צפונית", "n");
+  const kitchen = task("06:00", "20:00", 2, "מטבח", "k");
+  const date = "2026-12-23";
+  const text = shareText(date, [night, kitchen, morning], [
+    { taskId: "m", date, soldierIds: ["1", "2"], slots: [] },
+    { taskId: "n", date, soldierIds: ["3"], slots: ["19:00","20:00","21:00","22:00","23:00","00:00"].map(h => slot(h, "3")) },
+    { taskId: "m", date: "2026-12-24", soldierIds: ["3"], slots: [] },
+  ], soldiers);
+
+  it("matches the agreed format", () => expect(text).toBe([
+    '*שבצ"ק יום ד׳ 23/12*',
+    "*מטבח* 06:00 עד 20:00\n  חסרים 2",
+    "*סיור בוקר* 07:00 עד 15:00\n  רועי דקל, נדב אורן",
+    "*עמדה צפונית* 19:00 עד 07:00\n  19:00 עד 01:00 תומר הדס\n  חסר 1 מ־01:00 עד 07:00",
+  ].join("\n\n")));
+  it("never contains phones, personal numbers, ID numbers or addresses", () => {
+    for (const s of soldiers) for (const v of [s.phone, s.personalNumber, s.idNumber, s.address]) if (v) expect(text).not.toContain(v);
+    expect(text).not.toMatch(/\d{7,}/);
+  });
+  it("ignores other days", () => expect(text).not.toContain("24/12"));
+  it("whatsapp link encodes the text", () => {
+    const url = whatsappUrl("שבצ\"ק 15:00 עד 23:00\nשורה");
+    expect(url.startsWith("https://wa.me/?text=")).toBe(true);
+    expect(decodeURIComponent(url.split("text=")[1])).toBe("שבצ\"ק 15:00 עד 23:00\nשורה");
+  });
+});
+
+describe("describeWarning (wording only, the server computes warnings)", () => {
+  const night = { date: "2026-12-22", taskId: "3", taskName: "סיור לילה", start: "2026-12-22T23:00", end: "2026-12-23T07:00" };
+  const morning = { date: "2026-12-23", taskId: "1", taskName: "סיור בוקר", start: "2026-12-23T07:00", end: "2026-12-23T15:00" };
+  const rest = (h: number): ShiftWarning => ({ soldierId: "5", type: "rest", restHours: h, first: night, second: morning });
+  it("editing the later shift describes the earlier one", () =>
+    expect(describeWarning(rest(0), { taskId: "1", date: "2026-12-23" })).toEqual({ title: "אין מנוחה", text: "סיור לילה עד 07:00, בלי מנוחה" }));
+  it("editing the earlier shift describes the later one", () =>
+    expect(describeWarning(rest(2.5), { taskId: "3", date: "2026-12-22" })).toEqual({ title: "אין מנוחה", text: "סיור בוקר מ־07:00, 2.5 שעות מנוחה" }));
+  it("one hour", () => expect(describeWarning(rest(1), { taskId: "1", date: "2026-12-23" }).text).toContain("שעה אחת מנוחה"));
+  it("overlap shows the other shift's hours", () =>
+    expect(describeWarning({ soldierId: "5", type: "overlap", restHours: null, first: { ...morning, taskId: "9", taskName: 'ש"ג', start: "2026-12-23T06:30", end: "2026-12-23T14:30" }, second: morning }, { taskId: "1", date: "2026-12-23" }))
+      .toEqual({ title: "חפיפה", text: 'ש"ג מ־06:30 עד 14:30' }));
+});

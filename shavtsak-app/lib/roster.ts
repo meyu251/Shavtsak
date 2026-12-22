@@ -2,11 +2,12 @@
  * roster.ts — חישובי תצוגה של השבצ"ק, בלי מסך ובלי שרת.
  *
  * כאן: כיסוי לכל שעה, חלוקה שווה של משימה שעתית, טווחי שעות בעברית ("15:00 עד 23:00")
+ * וטקסט לשיתוף בוואטסאפ.
  * לא כאן: אזהרות מנוחה וחפיפה ושעות עומס. אותן מחשב רק השרת (/schedule/context, /schedule/check);
  * הקובץ הזה רק מנסח אותן.
  */
 
-import { HourSlot, TaskTemplate } from "./types";
+import { Assignment, HourSlot, ShiftWarning, Soldier, TaskTemplate } from "./types";
 import { generateHours } from "./timeUtils";
 
 const DAY = 24 * 60;
@@ -134,6 +135,14 @@ export function rosterRows(task: Pick<TaskTemplate, "startTime" | "endTime">, sl
   return rows.map(r => ({ from: r.from, to: r.to, soldierIds: r.soldierIds }));
 }
 
+const WEEKDAYS = ["יום א׳", "יום ב׳", "יום ג׳", "יום ד׳", "יום ה׳", "יום ו׳", "שבת"];
+
+/** "יום ד׳ 23/12" או "שבת 26/12" */
+export function dayLabel(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${d}/${m}`;
+}
+
 function missingText(n: number): string {
   return n === 1 ? "חסר 1" : `חסרים ${n}`;
 }
@@ -148,3 +157,62 @@ export function gapText(gap: Gap): string {
   return `${missingText(gap.missing)} מ־${formatRange(gap.from, gap.to)}`;
 }
 
+type NamedSoldier = Pick<Soldier, "id" | "firstName" | "lastName">;
+
+/**
+ * טקסט השבצ"ק לשיתוף בוואטסאפ. רק שמות, שעות וחוסרים: בלי טלפון, מספר אישי או כל פרט אחר.
+ * המשימות לפי שעת התחלה; משימה בלי שיבוץ מופיעה עם מה שחסר.
+ */
+export function shareText(
+  date: string,
+  tasks: TaskTemplate[],
+  assignments: Pick<Assignment, "taskId" | "date" | "slots" | "soldierIds">[],
+  soldiers: NamedSoldier[],
+): string {
+  const name = (id: string) => {
+    const s = soldiers.find(x => x.id === id);
+    return s ? `${s.firstName} ${s.lastName}` : "";
+  };
+  const names = (ids: string[]) => ids.map(name).filter(Boolean).join(", ");
+  const blocks = [...tasks]
+    .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime) || a.name.localeCompare(b.name, "he"))
+    .map(task => {
+      const a = assignments.find(x => x.taskId === task.id && x.date === date);
+      const slots = a?.slots?.length ? a.slots : a?.soldierIds.length ? generateHours(task.startTime, task.endTime).map(hour => ({ hour, soldierIds: a.soldierIds })) : [];
+      const lines = [`*${task.name}* ${formatRange(task.startTime, task.endTime)}`];
+      const rows = rosterRows(task, slots).filter(r => r.soldierIds.length);
+      if (rows.length === 1 && rows[0].from === task.startTime && rows[0].to === task.endTime) lines.push(`  ${names(rows[0].soldierIds)}`);
+      else rows.forEach(r => lines.push(`  ${formatRange(r.from, r.to)} ${names(r.soldierIds)}`));
+      const c = coverage(task, slots);
+      if (c.missing && !c.partial) lines.push(`  ${missingText(c.missing)}`);
+      else c.gaps.forEach(g => lines.push(`  ${gapText(g)}`));
+      return lines.join("\n");
+    });
+  return [`*שבצ"ק ${dayLabel(date)}*`, ...blocks].join("\n\n");
+}
+
+/** קישור שליחה בוואטסאפ (כשאין תפריט שיתוף של הטלפון) */
+export function whatsappUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+function shiftTime(iso: string): string {
+  return iso.slice(11, 16);
+}
+
+/**
+ * ניסוח אזהרה שהשרת החזיר. לא מחשב אזהרות.
+ * מתוך המשמרת השנייה של אותו חייל: "סיור לילה עד 07:00, בלי מנוחה" / "סיור בוקר מ־07:00 עד 15:00".
+ * `about` = המשימה שבעריכה, כדי לתאר את המשמרת האחרת.
+ */
+export function describeWarning(w: ShiftWarning, about?: { taskId: string; date: string }): { title: string; text: string } {
+  const isFirst = about && w.first.taskId === about.taskId && w.first.date === about.date;
+  const other = isFirst ? w.second : w.first;
+  if (w.type === "overlap") {
+    return { title: "חפיפה", text: `${other.taskName} מ־${formatRange(shiftTime(other.start), shiftTime(other.end))}` };
+  }
+  const h = w.restHours ?? 0;
+  const rest = h === 0 ? "בלי מנוחה" : h === 1 ? "שעה אחת מנוחה" : `${Number.isInteger(h) ? h : h.toFixed(1)} שעות מנוחה`;
+  const when = other === w.first ? `עד ${shiftTime(other.end)}` : `מ־${shiftTime(other.start)}`;
+  return { title: "אין מנוחה", text: `${other.taskName} ${when}, ${rest}` };
+}
