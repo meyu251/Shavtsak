@@ -60,3 +60,38 @@ describe("granting permissions", () => {
 it("missingProfileFields lists only empty fields", () => {
   expect(missingProfileFields({ phone: "050", idNumber: " ", email: "a@b", address: "x", birthDate: "2000-01-01" })).toEqual(["תעודת זהות"]);
 });
+
+// Decision 4 and ARCH-25, mirrored from the server (tests/test_qa_decisions.py): the UI must only
+// offer what the server allows, or the commander sees buttons that end in an error.
+describe("management holder and seniors (decision 4, ARCH-25)", () => {
+  const manager = make({ id: "m", extraPermissions: ["management"] });
+  const sectionCmdr = make({ id: "sc", permissionLevel: "section_commander" });
+  const ccInSection = make({ id: "cc1", permissionLevel: "company_commander" }); // promoted, kept in s1
+  const peerManager = make({ id: "pm", extraPermissions: ["management"] });
+
+  it("manages a plain soldier of his own section", () => {
+    expect(p.canEditSoldier(manager, mate)).toBe(true);
+    expect(p.canGrantPermission(manager, mate, "schedule")).toBe(true);
+    expect(p.canSeeFullDetails(manager, mate)).toBe(true);
+  });
+  it("also another management holder of his section (decision 4: everyone but the commander)", () => {
+    expect(p.canEditSoldier(manager, peerManager)).toBe(true);
+    expect(p.canGrantPermission(manager, peerManager, "management")).toBe(true);
+  });
+  it("not his section commander and not a company commander", () => {
+    for (const target of [sectionCmdr, ccInSection]) {
+      expect(p.canEditSoldier(manager, target)).toBe(false);
+      expect(p.canGrantPermission(manager, target, "schedule")).toBe(false);
+    }
+  });
+  it("nobody outside his section", () => {
+    expect(p.canEditSoldier(manager, other)).toBe(false);
+    expect(p.canSeeFullDetails(manager, other)).toBe(false);
+  });
+  it("never deletes anyone (only commanders delete)", () => expect(p.canDeleteSoldier(manager, mate)).toBe(false));
+  it("a section commander cannot act on a company commander inside his section", () => {
+    expect(p.canEditSoldier(sectionCmdr, ccInSection)).toBe(false);
+    expect(p.canDeleteSoldier(sectionCmdr, ccInSection)).toBe(false);
+    expect(p.canGrantPermission(sectionCmdr, ccInSection, "tasks")).toBe(false);
+  });
+});
