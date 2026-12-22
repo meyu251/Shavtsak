@@ -190,10 +190,18 @@ def day_context(company_id: str, day: str, db: Session) -> schemas.DayContextOut
             load.hours += (s.end - s.start).total_seconds() / 3600
         if s.key[0] in near:
             load.shifts.append(shift_out(s))
+    for load in loads.values():
+        load.shifts.sort(key=lambda s: s.start)
     today = [a for a in assignments if a.date == day]
     return schemas.DayContextOut(
         date=day, loadFrom=first, minRestHours=MIN_REST_HOURS, assignments=[to_out(a) for a in today],
         warnings=warnings_for(shifts, {(a.date, a.taskId) for a in today}), soldiers=list(loads.values()))
+
+
+def _slot_order(task: models.TaskTemplate):
+    """לפי סדר המשמרת: 23:00 לפני 00:00. שעה שכבר לא במשימה — בסוף."""
+    hours = st.task_hours(task.startTime, task.endTime)
+    return lambda s: (hours.index(s.hour), "") if s.hour in hours else (len(hours), s.hour)
 
 
 def to_out(a: models.Assignment, warnings: list[schemas.WarningOut] | None = None) -> schemas.AssignmentOut:
@@ -201,7 +209,7 @@ def to_out(a: models.Assignment, warnings: list[schemas.WarningOut] | None = Non
         id=a.id, date=a.date, taskId=a.taskId, version=a.version,
         soldierIds=[s.soldier_id for s in a.soldiers],
         slots=[schemas.HourSlotOut(hour=s.hour, soldierIds=[x.soldier_id for x in s.soldiers])
-               for s in sorted(a.hour_slots, key=lambda s: s.hour)],
+               for s in sorted(a.hour_slots, key=_slot_order(a.task))],
         warnings=warnings)
 
 

@@ -161,6 +161,17 @@ def test_rest_warning_is_below_four_hours(login):
     assert cmdr.get(f"/schedule/context?date={DAY}").json()["minRestHours"] == 4
 
 
+
+def test_slots_and_shifts_come_in_time_order(login):
+    cmdr = login(COMPANY_CMDR)
+    put(cmdr, "3", ["5"])                                    # 23:00-07:00
+    put(cmdr, "1", ["5"])                                    # 07:00-15:00
+    night = cmdr.get(f"/assignments?date={DAY}").json()
+    night = next(a for a in night if a["taskId"] == "3")
+    assert [s["hour"] for s in night["slots"]][:2] == ["23:00", "00:00"]
+    me = {s["soldierId"]: s for s in cmdr.get(f"/schedule/context?date={DAY}").json()["soldiers"]}["5"]
+    assert [s["taskId"] for s in me["shifts"]] == ["1", "3"]
+
 def test_check_saves_nothing(login):
     cmdr = login(COMPANY_CMDR)
     assert cmdr.post("/schedule/check", json={"date": DAY, "taskId": "1", "soldierIds": ["5"]}).json() == []
