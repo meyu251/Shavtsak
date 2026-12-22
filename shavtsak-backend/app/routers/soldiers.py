@@ -1,17 +1,30 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from typing import List
 from app.database import get_db
 from app import models, schemas
 from app.auth import get_current_soldier
 from app.isolation import get_visible_soldier_ids, get_actor_company_id
-from app import permissions as perms
+from app import audit, permissions as perms
 import uuid
 
 router = APIRouter(prefix="/soldiers", tags=["soldiers"])
 
 
-def soldier_to_out(s: models.Soldier) -> schemas.SoldierOut:
+SENSITIVE = ("personalNumber", "idNumber", "address", "birthDate", "email")
+
+
+def soldier_to_out(s: models.Soldier, viewer: models.Soldier) -> schemas.SoldierOut:
+    """פרטים אישיים והרשאות נשלחים רק למי שרשאי לראות אותם; לאחרים None / רשימה ריקה."""
+    out = _full(s)
+    if not perms.can_see_full_details(viewer, s):
+        for field in SENSITIVE:
+            setattr(out, field, None)
+        out.extraPermissions = []
+    return out
+
+
+def _full(s: models.Soldier) -> schemas.SoldierOut:
     return schemas.SoldierOut(
         id=s.id, firstName=s.firstName, lastName=s.lastName,
         phone=s.phone, role=s.role, rank=s.rank, isActive=s.isActive,
@@ -23,6 +36,10 @@ def soldier_to_out(s: models.Soldier) -> schemas.SoldierOut:
         managedCompanyId=s.managed_company_id,
         unitIsAuto=bool(s.section and s.section.company and s.section.company.is_auto),
     )
+
+
+def identifier_match(value: str):
+    return (models.Soldier.personalNumber == value) | (models.Soldier.idNumber == value)
 
 
 def _clean(v):
@@ -43,18 +60,15 @@ def _soldier_company_id(section_id, actor: models.Soldier, db: Session, fallback
 
 
 def _normalize_and_check(body, db: Session, soldier_id: str | None = None):
-    """מנקה שדות מזהים ובודק שמספר אישי / ת"ז / מייל לא שייכים לחייל אחר."""
+    """מנקה שדות מזהים ובודק שלא שייכים לחייל אחר. הכניסה מחפשת בשתי העמודות, ולכן גם הבדיקה."""
     body.email = _clean(body.email)
     body.personalNumber = _clean(body.personalNumber)
     body.idNumber = _clean(body.idNumber)
-    for field, value, label in (
-        (models.Soldier.personalNumber, body.personalNumber, "מספר אישי"),
-        (models.Soldier.idNumber, body.idNumber, "תעודת זהות"),
-        (models.Soldier.email, body.email, "מייל"),
-    ):
+    for value, label in ((body.personalNumber, "מספר אישי"), (body.idNumber, "תעודת זהות"), (body.email, "מייל")):
         if value is None:
             continue
-        q = db.query(models.Soldier).filter(field == value)
+        cond = models.Soldier.email == value if label == "מייל" else identifier_match(value)
+        q = db.query(models.Soldier).filter(cond)
         if soldier_id:
             q = q.filter(models.Soldier.id != soldier_id)
         if q.first():
@@ -76,6 +90,15 @@ def _check_assignment_fields(actor: models.Soldier, body, db: Session, target: m
     old_extras = {ep.permission for ep in target.extra_permissions} if target else set()
     actor_company = get_actor_company_id(actor, db)
 
+    if body.permissionLevel == "company_commander" and old_managed is None and body.managedCompanyId is None:
+        body.managedCompanyId = actor_company  # מפקד פלוגה תמיד משויך לפלוגה
+    if target and old_level == "company_commander" and body.permissionLevel != "company_commander":
+        others = db.query(models.Soldier).filter(
+            models.Soldier.managed_company_id == old_managed, models.Soldier.id != target.id,
+            models.Soldier.permissionLevel == "company_commander", models.Soldier.isActive.is_(True)).count()
+        if not others:
+            raise HTTPException(status_code=409, detail="זה מפקד הפלוגה היחיד. מנה קודם מפקד אחר")
+        body.managedCompanyId = None
     if body.permissionLevel not in VALID_LEVELS:
         perms.forbid("רמת הרשאה לא תקינה")
     if not set(body.extraPermissions) <= VALID_EXTRAS:
@@ -94,6 +117,7 @@ def _check_assignment_fields(actor: models.Soldier, body, db: Session, target: m
     if body.managedCompanyId != old_managed:
         perms.require(perms.is_company_commander(actor), "רק מפקד פלוגה יכול לשנות שיוך פלוגה")
         perms.require(body.managedCompanyId in (None, actor_company), "אפשר לשייך רק לפלוגה שלך")
+        perms.require(body.permissionLevel != "company_commander" or body.managedCompanyId is not None, "למפקד פלוגה חייבת להיות פלוגה")
 
     # הרשאות נוספות — לפי כללי הענקת הרשאות
     if set(body.extraPermissions) != old_extras:
@@ -119,10 +143,10 @@ def get_soldiers_public(db: Session = Depends(get_db), actor: models.Soldier = D
 @router.get("", response_model=List[schemas.SoldierOut])
 def get_soldiers(db: Session = Depends(get_db), actor: models.Soldier = Depends(get_current_soldier)):
     visible = get_visible_soldier_ids(actor, db)
-    q = db.query(models.Soldier)
-    if visible is not None:
-        q = q.filter(models.Soldier.id.in_(visible))
-    return [soldier_to_out(s) for s in q.all()]
+    q = db.query(models.Soldier).filter(models.Soldier.id.in_(visible)).options(
+        selectinload(models.Soldier.extra_permissions),
+        selectinload(models.Soldier.section).selectinload(models.Section.company))
+    return [soldier_to_out(s, actor) for s in q.all()]
 
 
 @router.post("", response_model=schemas.SoldierOut)
@@ -150,7 +174,7 @@ def add_soldier(body: schemas.SoldierCreate, db: Session = Depends(get_db), acto
         db.add(models.SoldierExtraPermission(id=str(uuid.uuid4()), soldier_id=soldier.id, permission=perm))
     db.commit()
     db.refresh(soldier)
-    return soldier_to_out(soldier)
+    return soldier_to_out(soldier, actor)
 
 
 # שדות שחייל רשאי לעדכן בעצמו (דף הפרופיל)
@@ -178,6 +202,10 @@ def update_soldier(soldier_id: str, body: schemas.SoldierUpdate, db: Session = D
             or set(body.extraPermissions) != {ep.permission for ep in soldier.extra_permissions}
         )
         perms.require(not locked_changed, "אי אפשר לשנות לעצמך הרשאות, מחלקה או סטטוס")
+        # מספר מזהה הוא שם המשתמש: חייל יכול להשלים מספר חסר, לא להחליף קיים
+        for field in ("personalNumber", "idNumber"):
+            old = getattr(soldier, field)
+            perms.require(not old or (getattr(body, field) or "").strip() == old, "שינוי מספר מזהה נעשה על ידי המפקד")
         fields = SELF_EDITABLE
         manage_fields = False
     else:
@@ -196,7 +224,11 @@ def update_soldier(soldier_id: str, body: schemas.SoldierUpdate, db: Session = D
         for perm in set(body.extraPermissions):
             db.add(models.SoldierExtraPermission(id=str(uuid.uuid4()), soldier_id=soldier.id, permission=perm))
     user = db.query(models.User).filter(models.User.soldier_id == soldier.id).first()
-    if user and body.email and user.email != body.email:
+    if manage_fields and actor.id != soldier.id:
+        audit.record(db, actor, "soldier.update", soldier.id, permissionLevel=body.permissionLevel,
+                     extraPermissions=sorted(body.extraPermissions), isActive=body.isActive)
+    # המייל של החשבון פותח כניסה עם Google, ולכן רק בעל החשבון משנה אותו
+    if user and actor.id == soldier.id and not actor.impersonator and body.email and user.email != body.email:
         # מייל של חשבון אחר שלא מקושר לאף חייל (ניסיון Google ישן) — משחררים אותו
         other = db.query(models.User).filter(models.User.email == body.email, models.User.id != user.id).first()
         if other and other.soldier_id is None:
@@ -207,7 +239,7 @@ def update_soldier(soldier_id: str, body: schemas.SoldierUpdate, db: Session = D
             user.email = body.email
     db.commit()
     db.refresh(soldier)
-    return soldier_to_out(soldier)
+    return soldier_to_out(soldier, actor)
 
 
 @router.delete("/{soldier_id}")
@@ -222,6 +254,7 @@ def delete_soldier(soldier_id: str, db: Session = Depends(get_db), actor: models
     # הסרת החייל מכל השיבוצים (אחרת המחיקה נכשלת על מפתח זר)
     db.query(models.AssignmentSoldier).filter(models.AssignmentSoldier.soldier_id == soldier_id).delete(synchronize_session=False)
     db.query(models.HourSlotSoldier).filter(models.HourSlotSoldier.soldier_id == soldier_id).delete(synchronize_session=False)
+    audit.record(db, actor, "soldier.delete", soldier_id, name=f"{soldier.firstName} {soldier.lastName}")
     db.delete(soldier)
     db.commit()
     return {"ok": True}

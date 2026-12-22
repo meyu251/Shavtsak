@@ -72,7 +72,9 @@ def fake_google(monkeypatch, email, sub):
 
 
 def google_login(client):
-    loc = client.get("/auth/google/callback?code=x", follow_redirects=False).headers["location"]
+    start = client.get("/auth/google", follow_redirects=False).headers["location"]
+    state = start.split("state=")[1].split("&")[0]
+    loc = client.get(f"/auth/google/callback?code=x&state={state}", follow_redirects=False).headers["location"]
     return loc.split("/login", 1)[1]
 
 

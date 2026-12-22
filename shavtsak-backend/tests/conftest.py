@@ -20,13 +20,17 @@ import pytest
 TEST_DB = os.getenv("TEST_DATABASE_URL")
 if not TEST_DB:
     pytest.exit("Set TEST_DATABASE_URL to an EMPTY PostgreSQL database used only for tests.", returncode=2)
+os.environ["ENVIRONMENT"] = "development"
 os.environ["DATABASE_URL"] = TEST_DB  # must happen before the app is imported
 
 from sqlalchemy import text  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from app.database import engine, Base  # noqa: E402
-from app import models  # noqa: E402,F401  (registers all tables)
+from app import models, ratelimit  # noqa: E402,F401  (registers all tables)
 from app.main import app as fastapi_app  # noqa: E402
+
+from app.routers.auth import pwd_context  # noqa: E402
+pwd_context.update(bcrypt__default_rounds=4)  # הצפנה מהירה בבדיקות בלבד
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PASSWORD = "123456"
@@ -41,6 +45,7 @@ def reset_schema():
 @pytest.fixture
 def seeded():
     """Fresh database with the demo data from seed.py."""
+    ratelimit.reset()
     reset_schema()
     Base.metadata.create_all(bind=engine)
     cwd = os.getcwd()

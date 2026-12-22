@@ -8,7 +8,7 @@ permissions.py — בדיקות הרשאה בצד השרת.
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app import models
-from app.isolation import get_visible_soldier_ids, get_actor_company_id
+from app.isolation import get_actor_company_id
 
 COMPANY_COMMANDER = "company_commander"
 SECTION_COMMANDER = "section_commander"
@@ -58,43 +58,55 @@ def require(condition: bool, detail: str = "אין הרשאה"):
         forbid(detail)
 
 
-def visible_soldier_ids(actor: models.Soldier, db: Session) -> set[str] | None:
-    ids = get_visible_soldier_ids(actor, db)
-    return None if ids is None else set(ids)
-
-
-def require_visible(actor: models.Soldier, soldier_ids, db: Session):
-    """כל החיילים ברשימה חייבים להיות בתחום הנראות של ה-actor (בפרט — באותה פלוגה)."""
-    visible = visible_soldier_ids(actor, db)
-    if visible is None:
-        return
-    if any(sid not in visible for sid in soldier_ids):
-        forbid("אחד החיילים לא שייך ליחידה שלך")
-
-
 def same_section(actor: models.Soldier, target: models.Soldier) -> bool:
     return actor.sectionId is not None and actor.sectionId == target.sectionId
 
 
-def can_edit_soldier(actor: models.Soldier, target: models.Soldier, db: Session) -> bool:
-    """עריכת פרטי חייל אחר (לא רק את עצמך)."""
-    visible = visible_soldier_ids(actor, db)
-    if visible is not None and target.id not in visible:
-        return False
-    if is_company_commander(actor) or "management" in extras(actor):
+LEVEL_RANK = {"soldier": 0, SECTION_COMMANDER: 1, COMPANY_COMMANDER: 2}
+
+
+def outranks(actor: models.Soldier, target: models.Soldier) -> bool:
+    """מפקד פלוגה מעל כולם (כולל מפקד פלוגה עמית). כל השאר — רק מעל מי שרמתו נמוכה ממש."""
+    if is_company_commander(actor):
         return True
-    return is_section_commander(actor) and same_section(actor, target)
+    actor_rank = LEVEL_RANK.get(actor.permissionLevel, 0)
+    target_rank = LEVEL_RANK.get(target.permissionLevel, 0)
+    if "management" in extras(actor) and actor_rank == 0:
+        return target_rank == 0 and "management" not in extras(target)
+    return actor_rank > target_rank
 
 
-def can_delete_soldier(actor: models.Soldier, target: models.Soldier, db: Session) -> bool:
-    if actor.id == target.id:
-        return False
-    visible = visible_soldier_ids(actor, db)
-    if visible is not None and target.id not in visible:
+def in_company(actor: models.Soldier, target: models.Soldier, db: Session) -> bool:
+    company_id = get_actor_company_id(actor, db)
+    return company_id is not None and get_actor_company_id(target, db) == company_id
+
+
+def can_edit_soldier(actor: models.Soldier, target: models.Soldier, db: Session) -> bool:
+    """עריכת פרטי חייל אחר. הרשאת ניהול ומפקד מחלקה: רק במחלקה שלהם ורק מי שמתחתיהם."""
+    if not in_company(actor, target, db):
         return False
     if is_company_commander(actor):
         return True
-    return is_section_commander(actor) and same_section(actor, target)
+    if is_section_commander(actor) or "management" in extras(actor):
+        return same_section(actor, target) and (actor.id == target.id or outranks(actor, target))
+    return False
+
+
+def can_see_full_details(actor: models.Soldier, target: models.Soldier) -> bool:
+    """מקביל ל-canSeeFullDetails. ההנחה: שניהם כבר באותה פלוגה (הרשימה מסוננת ב-isolation)."""
+    if actor.id == target.id or is_company_commander(actor):
+        return True
+    if "extended_data" in extras(actor):
+        return True
+    return same_section(actor, target) and (is_section_commander(actor) or "management" in extras(actor))
+
+
+def can_delete_soldier(actor: models.Soldier, target: models.Soldier, db: Session) -> bool:
+    if actor.id == target.id or not in_company(actor, target, db):
+        return False
+    if is_company_commander(actor):
+        return True
+    return is_section_commander(actor) and same_section(actor, target) and outranks(actor, target)
 
 
 def can_grant_permissions(actor: models.Soldier, target: models.Soldier) -> bool:
@@ -103,7 +115,7 @@ def can_grant_permissions(actor: models.Soldier, target: models.Soldier) -> bool
     if is_company_commander(actor):
         return True
     if is_section_commander(actor) or "management" in extras(actor):
-        return same_section(actor, target)
+        return same_section(actor, target) and outranks(actor, target)
     return False
 
 

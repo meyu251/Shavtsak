@@ -4,7 +4,10 @@ Pydantic מוודא שהנתונים תקינים לפני שמגיעים לקו
 """
 
 from pydantic import BaseModel, Field, AliasChoices
-from typing import Optional, List
+from typing import Annotated, Optional, List
+
+# bcrypt מתעלם מכל מה שאחרי 72 בתים. האורך המינימלי נבדק ב-router עם הודעה בעברית
+Password = Annotated[str, Field(max_length=72, pattern=r"^[^\x00]*$")]
 
 
 # ── Companies ─────────────────────────────────────────────────────────────────
@@ -166,9 +169,6 @@ class MeOut(SoldierOut):
     hasPassword: bool = False
 
 
-class LoginRequest(BaseModel):
-    soldierId: str
-
 class PasswordLoginRequest(BaseModel):
     identifier: str  # personalNumber or idNumber
     password: str
@@ -181,7 +181,8 @@ class ClaimRequest(BaseModel):
     code: Optional[str] = None      # קוד החיילים של היחידה — נדרש בקישור ראשון
 
 class SetPasswordRequest(BaseModel):
-    password: str
+    password: Password
+    currentPassword: Optional[str] = None  # חובה כשכבר יש סיסמא
 
 class ResetCodeCreateRequest(BaseModel):
     soldierId: str  # commander specifies which soldier needs a reset
@@ -189,12 +190,12 @@ class ResetCodeCreateRequest(BaseModel):
 class ResetCodeUseRequest(BaseModel):
     identifier: str  # personalNumber or idNumber
     code: str
-    newPassword: str
+    newPassword: Password
 
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    soldier: SoldierOut
+    soldier: MeOut  # כולל hasPassword, כדי שהמסך לא יבקש סיסמא שוב
 
 class ResetCodeOut(BaseModel):
     code: str  # plain 6-digit code shown once to the commander
@@ -205,7 +206,7 @@ class JoinCompanyRequest(BaseModel):
 
 class RegisterRequest(BaseModel):
     identifier: str  # personalNumber or idNumber
-    password: str
+    password: Password
     code: Optional[str] = None  # קוד החיילים של היחידה
 
 
@@ -225,7 +226,7 @@ class BootstrapIn(BaseModel):
     personalNumber: Optional[str] = None
     idNumber: Optional[str] = None
     phone: str = ""
-    password: str
+    password: Password
     unitName: str
     unitType: str  # "section" | "company"
     joinCode: Optional[str] = None      # מחלקה שמצטרפת מיד לפלוגה קיימת

@@ -9,8 +9,10 @@ def test_company_commander_sees_whole_company_including_self(login):
     assert set(login(COMPANY_CMDR).soldiers()) == COMPANY_A
 
 
-def test_section_commander_sees_only_own_section(login):
-    assert set(login(SECTION1_CMDR).soldiers()) == {"2", "4", "5", "8"}
+def test_section_commander_sees_company_but_details_only_of_own_section(login):
+    soldiers = login(SECTION1_CMDR).soldiers()
+    assert set(soldiers) == COMPANY_A
+    assert soldiers["5"]["personalNumber"] and soldiers["6"]["personalNumber"] is None
 
 
 def test_soldier_phonebook_shows_only_own_company(login):

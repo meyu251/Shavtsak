@@ -5,7 +5,7 @@ models.py — הגדרת הטבלאות בבסיס הנתונים.
 """
 
 import uuid
-from sqlalchemy import Column, String, Boolean, Integer, ForeignKey, Text, Date, DateTime, Index
+from sqlalchemy import Column, String, Boolean, Integer, ForeignKey, Text, DateTime, Index, UniqueConstraint, func
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -58,6 +58,8 @@ class Section(Base):
 
 class Soldier(Base):
     __tablename__ = "soldiers"
+    __table_args__ = (UniqueConstraint("personalNumber", name="uq_soldiers_personal_number"),
+                      UniqueConstraint("idNumber", name="uq_soldiers_id_number"))
 
     id = Column(String, primary_key=True, default=new_id)
     firstName = Column(String, nullable=False)
@@ -103,6 +105,7 @@ class User(Base):
     soldier_id = Column(String, ForeignKey("soldiers.id"), nullable=True, unique=True)
     is_developer = Column(Boolean, default=False, nullable=False)
     password_hash = Column(String, nullable=True)  # bcrypt hash; None = not set yet
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")  # העלאה מבטלת את כל הכניסות הקיימות
 
     soldier = relationship("Soldier")
 
@@ -116,8 +119,22 @@ class ResetCode(Base):
     code_hash = Column(String, nullable=False)  # bcrypt hash of the 6-digit code
     expires_at = Column(DateTime, nullable=False)
     used = Column(Boolean, default=False, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
 
     user = relationship("User")
+
+
+class AuditLog(Base):
+    """פעולות רגישות. בלי מפתחות זרים, כדי שהרישום ישרוד מחיקה של החייל."""
+    __tablename__ = "audit_log"
+
+    id = Column(String, primary_key=True, default=new_id)
+    at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    actor_soldier_id = Column(String, nullable=True)
+    impersonator_user_id = Column(String, nullable=True)
+    action = Column(String, nullable=False)
+    target_id = Column(String, nullable=True)
+    detail = Column(Text, nullable=True)
 
 
 class SoldierExtraPermission(Base):
@@ -213,6 +230,7 @@ class ExtraContact(Base):
 
 Index("ix_assignment_date", Assignment.date)
 Index("ix_soldier_email", Soldier.email)
+Index("ix_audit_at", AuditLog.at)
 Index("ix_assignment_soldier_assignment", AssignmentSoldier.assignment_id)
 Index("ix_hour_slot_assignment", HourSlot.assignment_id)
 Index("ix_hour_slot_soldier_slot", HourSlotSoldier.hour_slot_id)

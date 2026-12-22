@@ -1,17 +1,19 @@
 import os
+import secrets
 import httpx
-import random
-import string
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from app.database import get_db
-from app import models, schemas
-from app.auth import create_token, get_current_soldier
+from app import audit, models, permissions as perms, schemas
+from app.auth import create_claim_token, create_token, forbid_impersonation, get_current_soldier, read_claim_token
+from app.config import BACKEND_URL, FRONTEND_URL
 from app.isolation import create_auto_company, get_actor_company_id
+from app.ratelimit import client_ip, hit, limit
+from app.routers.soldiers import identifier_match, soldier_to_out
 import uuid
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -20,34 +22,26 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 GOOGLE_CLIENT_ID     = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-FRONTEND_URL         = os.getenv("FRONTEND_URL", "http://localhost:3000")
-BACKEND_URL          = os.getenv("BACKEND_URL", "http://localhost:8000")
 
 GOOGLE_AUTH_URL     = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL    = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
 
 
-def soldier_to_out(s: models.Soldier) -> schemas.SoldierOut:
-    return schemas.SoldierOut(
-        id=s.id,
-        firstName=s.firstName,
-        lastName=s.lastName,
-        phone=s.phone,
-        role=s.role,
-        rank=s.rank,
-        isActive=s.isActive,
-        sectionId=s.sectionId,
-        personalNumber=s.personalNumber,
-        idNumber=s.idNumber,
-        address=s.address,
-        birthDate=s.birthDate,
-        permissionLevel=s.permissionLevel,
-        extraPermissions=[ep.permission for ep in s.extra_permissions],
-        email=s.email,
-        managedCompanyId=s.managed_company_id,
-        unitIsAuto=bool(s.section and s.section.company and s.section.company.is_auto),
-    )
+def me_out(soldier: models.Soldier, db: Session) -> schemas.MeOut:
+    user = db.query(models.User).filter(models.User.soldier_id == soldier.id).first()
+    return schemas.MeOut(**soldier_to_out(soldier, soldier).model_dump(),
+                         isDeveloper=bool(user and user.is_developer),
+                         hasPassword=bool(user and user.password_hash))
+
+
+def session_out(soldier: models.Soldier, db: Session, impersonator: str | None = None) -> schemas.TokenOut:
+    """תשובת כניסה אחידה. חשבון של חייל לא פעיל לא מקבל תג כניסה."""
+    if not soldier.isActive:
+        raise HTTPException(status_code=403, detail="החשבון לא פעיל — פנה למפקד")
+    user = db.query(models.User).filter(models.User.soldier_id == soldier.id).first()
+    token = create_token(soldier.id, user.token_version if user else 0, impersonator)
+    return schemas.TokenOut(access_token=token, soldier=me_out(soldier, db))
 
 
 # ── Password login ───────────────────────────────────────────────────────────
@@ -84,8 +78,10 @@ def _check_signup_code(soldier: models.Soldier, code: str | None, db: Session):
 
 
 @router.post("/register", response_model=schemas.TokenOut)
-def register(body: schemas.RegisterRequest, db: Session = Depends(get_db)):
+def register(body: schemas.RegisterRequest, request: Request, db: Session = Depends(get_db)):
     """First-time registration: find soldier by identifier, create User + set password."""
+    limit(f"register:{client_ip(request)}", 200, 900)
+    limit(f"register:{body.identifier.strip()}", 10, 900)
     if len(body.password) < 6:
         raise HTTPException(status_code=400, detail="הסיסמא חייבת להכיל לפחות 6 תווים")
 
@@ -109,26 +105,33 @@ def register(body: schemas.RegisterRequest, db: Session = Depends(get_db)):
     user.password_hash = pwd_context.hash(body.password)
     db.commit()
 
-    token = create_token(soldier.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
+    return session_out(soldier, db)
 
 
 @router.post("/password/login", response_model=schemas.TokenOut)
-def password_login(body: schemas.PasswordLoginRequest, db: Session = Depends(get_db)):
+def password_login(body: schemas.PasswordLoginRequest, request: Request, db: Session = Depends(get_db)):
     """Login with personalNumber/idNumber + password."""
+    ident = body.identifier.strip()
+    here, anywhere = f"login:{client_ip(request)}:{ident}", f"login:{ident}"
+    limit(here, 10, 900, record=False)
+    limit(anywhere, 50, 900, record=False)
+
+    def fail():
+        hit(here)
+        hit(anywhere)
+        return HTTPException(status_code=401, detail="פרטים שגויים")
     soldier = _find_soldier_by_identifier(body.identifier, db)
     if not soldier:
-        raise HTTPException(status_code=401, detail="פרטים שגויים")
+        raise fail()
 
     user = db.query(models.User).filter(models.User.soldier_id == soldier.id).first()
     if not user or not user.password_hash:
-        raise HTTPException(status_code=401, detail="פרטים שגויים")
+        raise fail()
 
     if not pwd_context.verify(body.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="פרטים שגויים")
+        raise fail()
 
-    token = create_token(soldier.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
+    return session_out(soldier, db)
 
 
 @router.post("/password/set")
@@ -145,9 +148,15 @@ def set_password(
     if not user:
         raise HTTPException(status_code=404, detail="משתמש לא נמצא")
 
+    forbid_impersonation(current_soldier)
+    if user.password_hash:
+        limit(f"setpw:{user.id}", 10, 900)
+        if not pwd_context.verify(body.currentPassword or "", user.password_hash):
+            raise HTTPException(status_code=400, detail="הסיסמא הנוכחית שגויה")
+        user.token_version += 1  # שינוי סיסמא מנתק מכשירים אחרים; המכשיר הזה מקבל תג חדש
     user.password_hash = pwd_context.hash(body.password)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "access_token": create_token(current_soldier.id, user.token_version)}
 
 
 # ── Password reset (commander issues code, soldier uses it) ──────────────────
@@ -169,7 +178,7 @@ def create_reset_code(
     if not target:
         raise HTTPException(status_code=404, detail="חייל לא נמצא")
     # רק לחיילים ביחידה שלך (אחרת מפקד מיחידה אחת יכול להשתלט על חשבון ביחידה אחרת)
-    from app import permissions as perms
+    forbid_impersonation(current_soldier)
     perms.require(perms.can_edit_soldier(current_soldier, target, db), "אין הרשאה לאפס סיסמא לחייל זה")
 
     user = db.query(models.User).filter(models.User.soldier_id == target.id).first()
@@ -182,7 +191,7 @@ def create_reset_code(
         models.ResetCode.used == False,
     ).update({"used": True})
 
-    plain_code = "".join(random.choices(string.digits, k=6))
+    plain_code = f"{secrets.randbelow(10**6):06d}"
     reset = models.ResetCode(
         user_id=user.id,
         code_hash=pwd_context.hash(plain_code),
@@ -190,13 +199,15 @@ def create_reset_code(
         used=False,
     )
     db.add(reset)
+    audit.record(db, current_soldier, "reset_code.create", target.id)
     db.commit()
     return schemas.ResetCodeOut(code=plain_code)
 
 
 @router.post("/reset-code/use", response_model=schemas.TokenOut)
-def use_reset_code(body: schemas.ResetCodeUseRequest, db: Session = Depends(get_db)):
+def use_reset_code(body: schemas.ResetCodeUseRequest, request: Request, db: Session = Depends(get_db)):
     """Soldier uses the 6-digit code to set a new password."""
+    limit(f"reset:{client_ip(request)}", 60, 900)
     if len(body.newPassword) < 6:
         raise HTTPException(status_code=400, detail="הסיסמא חייבת להכיל לפחות 6 תווים")
 
@@ -213,31 +224,21 @@ def use_reset_code(body: schemas.ResetCodeUseRequest, db: Session = Depends(get_
         models.ResetCode.user_id == user.id,
         models.ResetCode.used == False,
         models.ResetCode.expires_at > now,
-    ).order_by(models.ResetCode.expires_at.desc()).first()
+    ).order_by(models.ResetCode.expires_at.desc()).with_for_update().first()
 
     if not reset or not pwd_context.verify(body.code, reset.code_hash):
+        if reset:
+            reset.attempts += 1
+            reset.used = reset.attempts >= 5  # אחרי 5 טעויות הקוד מבוטל
+            db.commit()
         raise HTTPException(status_code=401, detail="קוד שגוי או פג תוקף")
 
     reset.used = True
+    user.token_version += 1
     user.password_hash = pwd_context.hash(body.newPassword)
     db.commit()
 
-    token = create_token(soldier.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
-
-
-# ── כניסה רגילה (בחירת חייל מרשימה — לפיתוח בלבד) ────────────────────────────
-
-@router.post("/login", response_model=schemas.TokenOut)
-def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
-    """כניסה ישירה עם soldierId — לסביבת פיתוח בלבד. מחזיר JWT."""
-    if os.getenv("ENVIRONMENT") == "production":
-        raise HTTPException(status_code=404, detail="Not found")
-    soldier = db.query(models.Soldier).filter(models.Soldier.id == body.soldierId).first()
-    if not soldier:
-        raise HTTPException(status_code=404, detail="חייל לא נמצא")
-    token = create_token(soldier.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
+    return session_out(soldier, db)
 
 
 # ── מי אני? (לאחר כניסה) ─────────────────────────────────────────────────────
@@ -248,13 +249,7 @@ def get_me(
     db: Session = Depends(get_db),
 ):
     """מחזיר את פרטי החייל המחובר לפי ה-JWT, כולל דגל isDeveloper."""
-    user = db.query(models.User).filter(models.User.soldier_id == current_soldier.id).first()
-    base = soldier_to_out(current_soldier)
-    return schemas.MeOut(
-        **base.model_dump(),
-        isDeveloper=bool(user and user.is_developer),
-        hasPassword=bool(user and user.password_hash),
-    )
+    return me_out(current_soldier, db)
 
 
 # ── התחזות למשתמש אחר (מפתח בלבד) ───────────────────────────────────────────
@@ -266,6 +261,7 @@ def impersonate(
     db: Session = Depends(get_db),
 ):
     """מחזיר JWT של חייל אחר — זמין רק למשתמש עם is_developer=True."""
+    forbid_impersonation(current_soldier)
     user = db.query(models.User).filter(models.User.soldier_id == current_soldier.id).first()
     if not user or not user.is_developer:
         raise HTTPException(status_code=403, detail="אין הרשאה להתחזות למשתמש אחר")
@@ -274,22 +270,25 @@ def impersonate(
     if not target:
         raise HTTPException(status_code=404, detail="חייל לא נמצא")
 
-    token = create_token(target.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(target))
+    audit.record(db, current_soldier, "impersonate", target.id)
+    db.commit()
+    return session_out(target, db, impersonator=user.id)
 
 
 # ── Claiming — קישור User לחייל קיים ─────────────────────────────────────────
 
 @router.post("/claim", response_model=schemas.TokenOut)
-def claim_soldier(body: schemas.ClaimRequest, db: Session = Depends(get_db)):
+def claim_soldier(body: schemas.ClaimRequest, request: Request, db: Session = Depends(get_db)):
     """
     מקשר User קיים לחייל לפי מספר אישי או תעודת זהות.
     מחזיר JWT עבור החייל המקושר.
     """
+    limit(f"claim:{client_ip(request)}", 200, 900)
+    limit(f"claim:{(body.personalNumber or body.idNumber or '').strip()}", 10, 900)
     if not body.personalNumber and not body.idNumber:
         raise HTTPException(status_code=400, detail="יש לספק מספר אישי או תעודת זהות")
 
-    user = db.query(models.User).filter(models.User.id == body.userId).first()
+    user = db.query(models.User).filter(models.User.id == read_claim_token(body.userId)).first()
     if not user:
         raise HTTPException(status_code=404, detail="משתמש לא נמצא")
     if user.soldier_id:
@@ -325,15 +324,13 @@ def claim_soldier(body: schemas.ClaimRequest, db: Session = Depends(get_db)):
         if google_sub:
             existing.google_sub = google_sub
         db.commit()
-        token = create_token(soldier.id)
-        return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
+        return session_out(soldier, db)
 
     _check_signup_code(soldier, body.code, db)
     user.soldier_id = soldier.id
     db.commit()
 
-    token = create_token(soldier.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
+    return session_out(soldier, db)
 
 
 # ── Google OAuth ──────────────────────────────────────────────────────────────
@@ -350,13 +347,19 @@ def google_login():
         "scope": "openid email profile",
         "access_type": "online",
     }
-    return RedirectResponse(f"{GOOGLE_AUTH_URL}?{urlencode(params)}")
+    state = secrets.token_urlsafe(24)
+    response = RedirectResponse(f"{GOOGLE_AUTH_URL}?{urlencode({**params, 'state': state})}")
+    response.set_cookie("oauth_state", state, max_age=600, httponly=True, samesite="lax",
+                        secure=BACKEND_URL.startswith("https://"))
+    return response
 
 
 @router.get("/google/callback")
 async def google_callback(
     code: str | None = None,
     error: str | None = None,
+    state: str | None = None,
+    oauth_state: str | None = Cookie(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -370,6 +373,9 @@ async def google_callback(
     """
     if error or not code:
         return RedirectResponse(f"{FRONTEND_URL}/login?error=google_cancelled")
+    # התשובה חייבת להגיע לאותו דפדפן שהתחיל את הכניסה
+    if not state or not oauth_state or not secrets.compare_digest(state.encode(), oauth_state.encode()):
+        return RedirectResponse(f"{FRONTEND_URL}/login?error=google_error")
 
     async with httpx.AsyncClient() as client:
         # 1. החלפת קוד
@@ -398,7 +404,7 @@ async def google_callback(
         email = userinfo.get("email")
         google_sub = userinfo.get("id")   # "id" ב-v2, זה הוא Google user ID
 
-        if not email:
+        if not email or userinfo.get("verified_email") is False:
             return RedirectResponse(f"{FRONTEND_URL}/login?error=no_email")
 
     # 3. מציאה/יצירה של User
@@ -407,12 +413,15 @@ async def google_callback(
         user = db.query(models.User).filter(models.User.google_sub == google_sub).first()
     if not user and email:
         user = db.query(models.User).filter(models.User.email == email).first()
+        if user and user.google_sub and user.google_sub != google_sub:
+            return RedirectResponse(f"{FRONTEND_URL}/login?error=google_error")
     if not user and email:
         # fallback: חייל שמייל Google שלו שמור בטבלת soldiers (ולא ב-users)
         soldier_by_email = db.query(models.Soldier).filter(models.Soldier.email == email).first()
         if soldier_by_email:
-            user = db.query(models.User).filter(models.User.soldier_id == soldier_by_email.id).first()
-            if not user:
+            has_account = db.query(models.User).filter(models.User.soldier_id == soldier_by_email.id).first()
+            # לחשבון קיים לא מתחברים לפי מייל שמישהו רשם; עוברים למסך הקישור, שדורש סיסמא
+            if not has_account:
                 # המפקד רשם את החייל עם המייל הזה וזו כניסה ראשונה — מקשרים אוטומטית
                 user = models.User(
                     id=str(uuid.uuid4()),
@@ -442,21 +451,25 @@ async def google_callback(
 
     # 4. אם מקושר לחייל — JWT וחזרה
     if user.soldier_id:
-        jwt = create_token(user.soldier_id)
-        return RedirectResponse(f"{FRONTEND_URL}/login?token={jwt}")
+        soldier = db.query(models.Soldier).filter(models.Soldier.id == user.soldier_id).first()
+        if not soldier.isActive:
+            return RedirectResponse(f"{FRONTEND_URL}/login?error=inactive")
+        # אחרי # ולא ?: החלק הזה לא נשלח לשרתים ולא נרשם ביומנים
+        return RedirectResponse(f"{FRONTEND_URL}/login#token={create_token(soldier.id, user.token_version)}")
 
     # אחרת — הפנייה לדף claiming
-    return RedirectResponse(f"{FRONTEND_URL}/login?step=claim&userId={user.id}")
+    return RedirectResponse(f"{FRONTEND_URL}/login?step=claim&userId={create_claim_token(user.id)}")
 
 
 # ── Bootstrap — יצירת מסגרת חדשה + מפקד ראשון ───────────────────────────────
 
 @router.post("/bootstrap", response_model=schemas.TokenOut)
-def bootstrap(body: schemas.BootstrapIn, db: Session = Depends(get_db)):
+def bootstrap(body: schemas.BootstrapIn, request: Request, db: Session = Depends(get_db)):
     """
     יצירת מסגרת חדשה (מחלקה/פלוגה) + חייל-מפקד + משתמש בטרנזקציה אחת.
     לשימוש מפקד שמקים מסגרת חדשה לגמרי ללא נתונים קיימים.
     """
+    limit(f"bootstrap:{client_ip(request)}", 5, 3600)
     if len(body.password) < 6:
         raise HTTPException(status_code=400, detail="הסיסמא חייבת להכיל לפחות 6 תווים")
     if not body.firstName.strip() or not body.lastName.strip():
@@ -465,27 +478,18 @@ def bootstrap(body: schemas.BootstrapIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="שם המסגרת הוא שדה חובה")
     if body.unitType not in ("section", "company"):
         raise HTTPException(status_code=400, detail="סוג מסגרת לא תקין")
-    if not body.personalNumber and not body.idNumber:
+    if not (body.personalNumber or "").strip() and not (body.idNumber or "").strip():
         raise HTTPException(status_code=400, detail="יש לספק מספר אישי או תעודת זהות")
 
     # בדיקת ייחודיות — מניעת כפילויות
-    if body.personalNumber:
-        existing = db.query(models.Soldier).filter(
-            models.Soldier.personalNumber == body.personalNumber.strip()
-        ).first()
-        if existing:
-            raise HTTPException(status_code=409, detail="מספר זה כבר רשום במערכת")
-    if body.idNumber:
-        existing = db.query(models.Soldier).filter(
-            models.Soldier.idNumber == body.idNumber.strip()
-        ).first()
-        if existing:
+    for value in (body.personalNumber, body.idNumber):
+        if value and value.strip() and db.query(models.Soldier).filter(identifier_match(value.strip())).first():
             raise HTTPException(status_code=409, detail="מספר זה כבר רשום במערכת")
 
     # משתמש Google שעוד לא מקושר לחייל — החשבון שלו יקושר למפקד החדש
     google_user = None
     if body.googleUserId:
-        google_user = db.query(models.User).filter(models.User.id == body.googleUserId).first()
+        google_user = db.query(models.User).filter(models.User.id == read_claim_token(body.googleUserId)).first()
         if not google_user or google_user.soldier_id:
             raise HTTPException(status_code=400, detail="חשבון Google לא תקין — התחבר מחדש")
 
@@ -539,8 +543,8 @@ def bootstrap(body: schemas.BootstrapIn, db: Session = Depends(get_db)):
         sectionId=section_id,
         managed_company_id=company_id,
         company_id=company_id or section_company.id,
-        personalNumber=body.personalNumber.strip() if body.personalNumber else None,
-        idNumber=body.idNumber.strip() if body.idNumber else None,
+        personalNumber=(body.personalNumber or "").strip() or None,
+        idNumber=(body.idNumber or "").strip() or None,
         permissionLevel=permission_level,
     )
     db.add(soldier)
@@ -557,5 +561,4 @@ def bootstrap(body: schemas.BootstrapIn, db: Session = Depends(get_db)):
         ))
     db.commit()
 
-    token = create_token(soldier.id)
-    return schemas.TokenOut(access_token=token, soldier=soldier_to_out(soldier))
+    return session_out(soldier, db)

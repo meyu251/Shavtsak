@@ -1,7 +1,6 @@
 """
 isolation.py — בידוד נתונים לפי רמת הרשאה.
 מחזיר את רשימות ה-ID שמשתמש מורשה לראות.
-None = אין הגבלה (רואה הכל).
 """
 
 from sqlalchemy.orm import Session
@@ -18,33 +17,18 @@ def company_soldier_ids(company_id: str, db: Session) -> list[str]:
     return [r[0] for r in db.query(models.Soldier.id).filter(cond).all()]
 
 
-def get_visible_soldier_ids(actor: models.Soldier, db: Session) -> list[str] | None:
+def get_visible_soldier_ids(actor: models.Soldier, db: Session) -> list[str]:
     """
     מחזיר את ה-IDs של החיילים שה-actor רשאי לראות.
-    None = רואה הכל (אין הגבלה).
     """
     level = actor.permissionLevel
 
     if level == "company_commander":
         if actor.managed_company_id is None:
-            # אחורה תואם — מפקד פלוגה שעדיין לא שויך לפלוגה רואה הכל
-            return None
-        ids = set(company_soldier_ids(actor.managed_company_id, db))
-        ids.add(actor.id)
-        return list(ids)
+            return [actor.id]  # בלי פלוגה — רק את עצמו, לעולם לא "הכל"
+        return list(set(company_soldier_ids(actor.managed_company_id, db)) | {actor.id})
 
-    if level == "section_commander":
-        if actor.sectionId is None:
-            # מפקד מחלקה ללא מחלקה — רואה רק עצמו
-            return [actor.id]
-        ids = [
-            r[0] for r in db.query(models.Soldier.id).filter(
-                models.Soldier.sectionId == actor.sectionId
-            ).all()
-        ]
-        return ids or [actor.id]
-
-    # soldier — רואה את כל חיילי הפלוגה שלו (שמות וטלפונים), פרטים רגישים מסוננים בפרונטאנד
+    # חייל ומפקד מחלקה — רואים את כל הפלוגה. פרטים רגישים מוסתרים ב-soldier_to_out
     company_id = get_actor_company_id(actor, db)
     if company_id is None:
         return [actor.id]
@@ -53,26 +37,22 @@ def get_visible_soldier_ids(actor: models.Soldier, db: Session) -> list[str] | N
     return list(ids)
 
 
-def get_visible_section_ids(actor: models.Soldier, db: Session) -> list[str] | None:
+def get_visible_section_ids(actor: models.Soldier, db: Session) -> list[str]:
     """
     מחזיר את ה-IDs של המחלקות שה-actor רשאי לראות.
-    None = רואה הכל.
     """
     level = actor.permissionLevel
 
     if level == "company_commander":
         if actor.managed_company_id is None:
-            return None
+            return []
         return [
             r[0] for r in db.query(models.Section.id).filter(
                 models.Section.company_id == actor.managed_company_id
             ).all()
         ]
 
-    if level == "section_commander":
-        return [actor.sectionId] if actor.sectionId else []
-
-    # soldier — רואה את המחלקות של הפלוגה שלו (לצורך ספר טלפונים)
+    # חייל ומפקד מחלקה — רואים את מחלקות הפלוגה
     company_id = get_actor_company_id(actor, db)
     if company_id is None:
         return [actor.sectionId] if actor.sectionId else []
