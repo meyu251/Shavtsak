@@ -172,7 +172,10 @@ def check_draft(company_id: str, day: str, task: models.TaskTemplate, slots: Slo
 
 
 def day_context(company_id: str, day: str, db: Session) -> schemas.DayContextOut:
-    """כל מה שמסך השיבוץ צריך ליום אחד. העומס: שעות בפועל ב-7 ימי שבצ"ק שנגמרים ביום הזה."""
+    """
+    כל מה שמסך השיבוץ צריך ליום אחד.
+    עומס = סכום שעות פשוט ב-7 ימי שבצ"ק שנגמרים ביום הזה (החלטה 7). אלגוריתם הוגנות עתידי יחליף את החישוב הזה.
+    """
     first, last = around(day, 6, 1)
     assignments = load_assignments(company_id, db, first, last)
     shifts = all_shifts(assignments)
@@ -184,10 +187,7 @@ def day_context(company_id: str, day: str, db: Session) -> schemas.DayContextOut
         if load is None:
             continue
         if s.key[0] <= day:
-            iv = (s.start, s.end)
             load.hours += (s.end - s.start).total_seconds() / 3600
-            load.nightHours += st.night_hours(iv)
-            load.shabbatHours += st.shabbat_hours(iv)
         if s.key[0] in near:
             load.shifts.append(shift_out(s))
     today = [a for a in assignments if a.date == day]

@@ -175,7 +175,8 @@ def test_context_counts_seven_days(login):
     put(cmdr, "1", ["5"], "2027-01-06")                      # מחר: מופיע, לא נספר
     ctx = cmdr.get(f"/schedule/context?date={DAY}").json()
     me = {s["soldierId"]: s for s in ctx["soldiers"]}["5"]
-    assert (me["hours"], me["nightHours"], me["shabbatHours"]) == (16, 7, 8)
+    # החלטה 7: סכום שעות פשוט, בלי פיצול לילה/שבת ובלי משקל לפי סוג משימה
+    assert set(me) == {"soldierId", "hours", "shifts"} and me["hours"] == 16
     assert [s["date"] for s in me["shifts"]] == [DAY, "2027-01-06"]
     assert len(ctx["assignments"]) == 1 and ctx["loadFrom"] == "2026-12-30"
     assert login(SOLDIER_S1).get(f"/schedule/context?date={DAY}").status_code == 403

@@ -11,10 +11,6 @@ from zoneinfo import ZoneInfo
 ISRAEL = ZoneInfo("Asia/Jerusalem")
 Interval = tuple[datetime, datetime]
 
-NIGHT = (22, 6)                    # שעות לילה: 22:00-06:00
-SHABBAT_START, SHABBAT_END = 17, 19  # שישי 17:00 עד שבת 19:00 (קירוב קבוע, לא זמני כניסת שבת)
-
-
 def today() -> Date:
     return datetime.now(ISRAEL).date()
 
@@ -68,24 +64,3 @@ def merge(intervals: list[Interval]) -> list[Interval]:
         else:
             out.append((a, b))
     return out
-
-
-def _overlap(iv: Interval, a: datetime, b: datetime) -> float:
-    return max(0.0, (min(iv[1], b) - max(iv[0], a)).total_seconds() / 3600)
-
-
-def night_hours(iv: Interval) -> float:
-    total, day = 0.0, datetime.combine(iv[0].date(), time()) - timedelta(days=1)
-    while day < iv[1]:
-        total += _overlap(iv, day + timedelta(hours=NIGHT[0]), day + timedelta(days=1, hours=NIGHT[1]))
-        day += timedelta(days=1)
-    return total
-
-
-def shabbat_hours(iv: Interval) -> float:
-    total, day = 0.0, datetime.combine(iv[0].date(), time()) - timedelta(days=1)
-    while day < iv[1]:
-        if day.weekday() == 4:  # שישי
-            total += _overlap(iv, day + timedelta(hours=SHABBAT_START), day + timedelta(days=1, hours=SHABBAT_END))
-        day += timedelta(days=1)
-    return total

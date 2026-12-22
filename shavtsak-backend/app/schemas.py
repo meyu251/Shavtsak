@@ -174,9 +174,7 @@ class AssignmentOut(BaseModel):
 
 class LoadOut(BaseModel):
     soldierId: str
-    hours: float = 0
-    nightHours: float = 0
-    shabbatHours: float = 0
+    hours: float = 0  # 7 ימי שבצ"ק עד היום המוצג, כולל
     shifts: List[ShiftOut] = []  # אתמול, היום ומחר
 
 class DayContextOut(BaseModel):

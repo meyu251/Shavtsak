@@ -115,9 +115,7 @@ export interface ShiftWarning {
 
 export interface SoldierLoad {
   soldierId: string;
-  hours: number;       // 7 ימי שבצ"ק, כולל היום המוצג
-  nightHours: number;
-  shabbatHours: number;
+  hours: number;       // סכום שעות ב-7 ימי שבצ"ק, כולל היום המוצג. בלי פיצול לילה/שבת
   shifts: Shift[];     // אתמול, היום ומחר
 }
 
