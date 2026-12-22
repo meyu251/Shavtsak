@@ -1,5 +1,5 @@
-# Runs on every push and pull request. backend + frontend must pass before merging to master.
-# e2e (Playwright, real browser) reports but does not block: it is slow and still being re-baselined.
+# Runs on every push and pull request. All three jobs must pass before merging to master.
+# e2e drives a real browser against both servers (~2 minutes for 23 tests).
 name: ci
 on:
   push:
@@ -48,7 +48,6 @@ jobs:
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true    # non-blocking for now
     services:
       postgres:
         image: postgres:16
@@ -91,5 +90,6 @@ jobs:
           name: e2e-results
           path: |
             shavtsak-app/test-results
+            shavtsak-app/playwright-report
             backend.log
             frontend.log
