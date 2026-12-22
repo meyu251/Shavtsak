@@ -164,7 +164,9 @@ export default function SchedulePage() {
               {!rows.length ? "עוד לא שובץ אף אחד"
                 : c.partial ? c.gaps.map(gapText).join(", ")
                 : whole ? rows[0].soldierIds.map(name).join(", ")
-                : rows.map(r => `${formatRange(r.from, r.to)} ${r.soldierIds.map(name).join(", ")}`).join(" · ")}
+                : rows.map((r, i) => (
+                  <span key={i} className="block"><span className="tabular-nums">{formatRange(r.from, r.to)}</span> {r.soldierIds.map(name).join(", ")}</span>
+                ))}
             </span>
           </span>
           {canEdit ? (
@@ -190,7 +192,7 @@ export default function SchedulePage() {
       <AppHeader currentUser={currentUser} onLogout={logout} backHref="/" title='📅 שבצ"ק יומי'
         actions={canEdit && dayItems.length > 0 ? (<>
           <button onClick={() => setCopying(true)} disabled={!tasks.some(t => !assignmentOf(t.id))}
-            className="min-h-11 rounded-lg border border-gray-500 px-3 text-sm font-semibold text-white hover:bg-gray-800 cursor-pointer disabled:opacity-40">
+            className="min-h-11 whitespace-nowrap rounded-lg border border-gray-500 px-3 text-sm font-semibold text-white hover:bg-gray-800 cursor-pointer disabled:opacity-40">
             העתקה מיום קודם
           </button>
           <button onClick={() => setSharing(true)}
@@ -214,7 +216,7 @@ export default function SchedulePage() {
                   aria-label={`${dayLabel(d)}${label ? `, ${st === "empty" ? "ריק" : st === 0 ? "מלא" : `חסרים ${st}`}` : ""}`}
                   className={`min-h-[60px] rounded-control text-[13px] leading-tight cursor-pointer ${on ? "bg-ink text-white" : "hover:bg-page text-muted"}`}>
                   {WEEKDAY[i]}<b className={`block text-[17px] ${on ? "text-white" : "text-ink"}`}>{Number(d.slice(8))}</b>
-                  <i className={`block min-h-4 text-xs font-bold not-italic ${on ? "text-white" : st === 0 ? "text-action" : st === "empty" ? "text-muted" : "text-gap"}`}>{canEdit ? label : ""}</i>
+                  <i className={`block min-h-4 text-xs font-bold leading-tight not-italic ${on ? "text-white" : st === 0 ? "text-action" : st === "empty" ? "text-muted" : "text-gap"}`}>{canEdit ? label : ""}</i>
                 </button>
               );
             })}
