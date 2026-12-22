@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  coverage, dayLabel, describeWarning, formatRange, gapText, rosterRows, shareText, shiftMinutes,
-  soldierRanges, splitEvenly, statusLabel, taskBlocks, whatsappUrl,
+  coverage, dayLabel, describeWarning, formatRange, gapText, missingSummary, rosterRows, shareText, shiftMinutes,
+  soldierRanges, splitEvenly, statusLabel, taskBlocks, whatsappUrl, worstWarning,
 } from "@/lib/roster";
 import type { ShiftWarning, TaskTemplate } from "@/lib/types";
 
@@ -63,6 +63,12 @@ describe("coverage", () => {
     expect(coverage(task("07:00", "08:00", 2), [slot("07:00", "a", "a")]).missing).toBe(1));
   it("slots for hours outside the task are ignored", () =>
     expect(coverage(task("07:00", "08:00", 1), [slot("09:00", "a")]).missing).toBe(1));
+  it("over-staffing is counted, not hidden", () => {
+    const c = coverage(task("07:00", "09:00", 1), [slot("07:00", "a", "b", "c"), slot("08:00", "a")]);
+    expect(c.missing).toBe(0);
+    expect(c.over).toBe(2);
+    expect(statusLabel(c.missing, c.over)).toBe("עודף 2");
+  });
   it("labels", () => {
     expect(statusLabel(0)).toBe("מלא");
     expect(statusLabel(1)).toBe("חסר 1");
@@ -115,6 +121,13 @@ describe("rows and ranges", () => {
   it("soldierRanges with no hours is empty", () => expect(soldierRanges(task("07:00", "09:00"), [], "a")).toEqual([]));
 });
 
+describe("missingSummary", () => {
+  it("one person", () => expect(missingSummary(1, 1)).toBe("חסר אדם אחד במשימה אחת"));
+  it("several people in one task", () => expect(missingSummary(3, 1)).toBe("חסרים 3 אנשים במשימה אחת"));
+  it("several tasks", () => expect(missingSummary(5, 2)).toBe("חסרים 5 אנשים ב־2 משימות"));
+  it("nothing missing", () => expect(missingSummary(0, 0)).toBe("כל המשימות מאוישות"));
+});
+
 describe("dayLabel", () => {
   it("weekday and day/month", () => expect(dayLabel("2026-12-23")).toBe("יום ד׳ 23/12"));
   it("Saturday is שבת", () => expect(dayLabel("2026-12-26")).toBe("שבת 26/12"));
@@ -160,8 +173,22 @@ describe("describeWarning (wording only, the server computes warnings)", () => {
   const rest = (h: number): ShiftWarning => ({ soldierId: "5", type: "rest", restHours: h, first: night, second: morning });
   it("editing the later shift describes the earlier one", () =>
     expect(describeWarning(rest(0), { taskId: "1", date: "2026-12-23" })).toEqual({ title: "אין מנוחה", text: "סיור לילה עד 07:00, בלי מנוחה" }));
-  it("editing the earlier shift describes the later one", () =>
-    expect(describeWarning(rest(2.5), { taskId: "3", date: "2026-12-22" })).toEqual({ title: "אין מנוחה", text: "סיור בוקר מ־07:00, 2.5 שעות מנוחה" }));
+  it("editing the earlier shift describes the later one; some rest is 'short rest', not 'no rest'", () =>
+    expect(describeWarning(rest(2.5), { taskId: "3", date: "2026-12-22" })).toEqual({ title: "מנוחה קצרה", text: "סיור בוקר מ־07:00, 2.5 שעות מנוחה" }));
+  it("a shift that ends at the next midnight ends at 24:00, not 00:00", () => {
+    const duty = { date: "2026-12-23", taskId: "5", taskName: "תורן", start: "2026-12-23T00:00", end: "2026-12-24T00:00" };
+    expect(describeWarning({ soldierId: "5", type: "overlap", restHours: null, first: duty, second: morning }, { taskId: "1", date: "2026-12-23" }).text)
+      .toBe("תורן מ־00:00 עד 24:00");
+    const next = { date: "2026-12-24", taskId: "1", taskName: "סיור בוקר", start: "2026-12-24T03:00", end: "2026-12-24T11:00" };
+    expect(describeWarning({ soldierId: "5", type: "rest", restHours: 3, first: duty, second: next }, { taskId: "1", date: "2026-12-24" }).text)
+      .toBe("תורן עד 24:00, 3 שעות מנוחה");
+  });
+  it("worstWarning prefers an overlap, then the shortest rest", () => {
+    const overlap: ShiftWarning = { soldierId: "5", type: "overlap", restHours: null, first: night, second: morning };
+    expect(worstWarning([rest(2), overlap, rest(0)])).toBe(overlap);
+    expect(worstWarning([rest(2), rest(0.5)])?.restHours).toBe(0.5);
+    expect(worstWarning([])).toBeUndefined();
+  });
   it("one hour", () => expect(describeWarning(rest(1), { taskId: "1", date: "2026-12-23" }).text).toContain("שעה אחת מנוחה"));
   it("overlap shows the other shift's hours", () =>
     expect(describeWarning({ soldierId: "5", type: "overlap", restHours: null, first: { ...morning, taskId: "9", taskName: 'ש"ג', start: "2026-12-23T06:30", end: "2026-12-23T14:30" }, second: morning }, { taskId: "1", date: "2026-12-23" }))

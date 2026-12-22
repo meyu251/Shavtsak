@@ -96,7 +96,7 @@ test("copy preview can leave out a soldier without rest", async ({ page, request
   await page.getByRole("button", { name: "העתקה מיום קודם" }).click();
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByText(/ייצור אזהרה|ייצרו אזהרה/)).toBeVisible();
-  await dlg.getByRole("button", { name: "להשאיר בחוץ את מי שבלי מנוחה" }).click();
+  await dlg.getByRole("checkbox", { name: /להשאיר בחוץ את מי שבלי מנוחה/ }).check();
   await expect(dlg.getByText(/לא יועתק: נדב אורן/)).toBeVisible();
   await dlg.getByRole("button", { name: /^העתקת/ }).click();
   await expect(board.row(page, "סיור בוקר")).toContainText("רועי דקל");

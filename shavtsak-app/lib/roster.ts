@@ -63,6 +63,8 @@ export interface Coverage {
   blocks: { hour: string; from: string; to: string; count: number; missing: number }[];
   /** החוסר הגדול ביותר בשעה כלשהי. 0 = המשימה מלאה */
   missing: number;
+  /** העודף הגדול ביותר בשעה כלשהי (יותר אנשים מהנדרש). מותר, אבל מסמנים */
+  over: number;
   /** טווחים רצופים עם אותו חוסר */
   gaps: Gap[];
   /** חסר רק בחלק מהשעות */
@@ -84,7 +86,8 @@ export function coverage(task: Pick<TaskTemplate, "startTime" | "endTime" | "req
     else gaps.push({ from: b.from, to: b.to, missing: b.missing });
   }
   const missing = blocks.reduce((m, b) => Math.max(m, b.missing), 0);
-  return { blocks, missing, gaps, partial: missing > 0 && blocks.some(b => b.missing < missing) };
+  const over = blocks.reduce((m, b) => Math.max(m, b.count - task.requiredCount), 0);
+  return { blocks, missing, over, gaps, partial: missing > 0 && blocks.some(b => b.missing < missing) };
 }
 
 /**
@@ -147,9 +150,17 @@ function missingText(n: number): string {
   return n === 1 ? "חסר 1" : `חסרים ${n}`;
 }
 
-/** תווית מצב קצרה למשימה: "מלא", "חסר 1", "חסרים 3" */
-export function statusLabel(missing: number): string {
-  return missing ? missingText(missing) : "מלא";
+/** תווית מצב קצרה למשימה: "מלא", "חסר 1", "חסרים 3", או "עודף 2" כששובצו יותר מהנדרש */
+export function statusLabel(missing: number, over = 0): string {
+  if (missing) return missingText(missing);
+  return over ? `עודף ${over}` : "מלא";
+}
+
+/** שורת הסיכום של היום: "חסר אדם אחד במשימה אחת", "חסרים 5 אנשים ב־2 משימות" */
+export function missingSummary(people: number, tasks: number): string {
+  if (!people) return "כל המשימות מאוישות";
+  const who = people === 1 ? "חסר אדם אחד" : `חסרים ${people} אנשים`;
+  return `${who} ${tasks === 1 ? "במשימה אחת" : `ב־${tasks} משימות`}`;
 }
 
 /** תיאור חוסר בחלק מהשעות: "חסר 1 מ־01:00 עד 04:00" */
@@ -200,6 +211,18 @@ function shiftTime(iso: string): string {
   return iso.slice(11, 16);
 }
 
+/** שעת סוף של משמרת: חצות של היום הבא מוצג 24:00, כמו בכרטיס המשימה */
+function shiftEnd(shift: { start: string; end: string }): string {
+  const t = shiftTime(shift.end);
+  return t === "00:00" && shift.end.slice(0, 10) > shift.start.slice(0, 10) ? "24:00" : t;
+}
+
+/** האזהרה החמורה מבין כמה לאותו חייל: חפיפה קודמת למנוחה קצרה, ואז המנוחה הקצרה ביותר */
+export function worstWarning(ws: ShiftWarning[]): ShiftWarning | undefined {
+  return [...ws].sort((a, b) =>
+    Number(a.type !== "overlap") - Number(b.type !== "overlap") || (a.restHours ?? 0) - (b.restHours ?? 0))[0];
+}
+
 /**
  * ניסוח אזהרה שהשרת החזיר. לא מחשב אזהרות.
  * מתוך המשמרת השנייה של אותו חייל: "סיור לילה עד 07:00, בלי מנוחה" / "סיור בוקר מ־07:00 עד 15:00".
@@ -209,10 +232,10 @@ export function describeWarning(w: ShiftWarning, about?: { taskId: string; date:
   const isFirst = about && w.first.taskId === about.taskId && w.first.date === about.date;
   const other = isFirst ? w.second : w.first;
   if (w.type === "overlap") {
-    return { title: "חפיפה", text: `${other.taskName} מ־${formatRange(shiftTime(other.start), shiftTime(other.end))}` };
+    return { title: "חפיפה", text: `${other.taskName} מ־${shiftTime(other.start)} עד ${shiftEnd(other)}` };
   }
   const h = w.restHours ?? 0;
   const rest = h === 0 ? "בלי מנוחה" : h === 1 ? "שעה אחת מנוחה" : `${Number.isInteger(h) ? h : h.toFixed(1)} שעות מנוחה`;
-  const when = other === w.first ? `עד ${shiftTime(other.end)}` : `מ־${shiftTime(other.start)}`;
-  return { title: "אין מנוחה", text: `${other.taskName} ${when}, ${rest}` };
+  const when = other === w.first ? `עד ${shiftEnd(other)}` : `מ־${shiftTime(other.start)}`;
+  return { title: h === 0 ? "אין מנוחה" : "מנוחה קצרה", text: `${other.taskName} ${when}, ${rest}` };
 }

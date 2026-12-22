@@ -14,7 +14,7 @@ import { SoldierPicker } from "@/components/schedule/SoldierPicker";
 import { ShareSheet } from "@/components/schedule/ShareSheet";
 import { CopySheet } from "@/components/schedule/CopySheet";
 import {
-  coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, rosterRows, shareText, statusLabel,
+  coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, missingSummary, rosterRows, shareText, statusLabel,
 } from "@/lib/roster";
 
 const WEEKDAY = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
@@ -170,7 +170,9 @@ export default function SchedulePage() {
             </span>
           </span>
           {canEdit ? (
-            <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-sm font-bold ${c.missing ? "bg-gap-soft text-gap" : "bg-action-soft text-action"}`}>{statusLabel(c.missing)}</span>
+            <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-sm font-bold ${
+              c.missing ? "bg-gap-soft text-gap" : c.over ? "border border-gap text-gap" : "bg-action-soft text-action"}`}
+              title={!c.missing && c.over ? `שובצו יותר מהנדרש (${t.requiredCount})` : undefined}>{statusLabel(c.missing, c.over)}</span>
           ) : <span />}
         </button>
       </li>
@@ -259,6 +261,8 @@ export default function SchedulePage() {
               <button onClick={startFill} className="mt-2 min-h-11 w-full max-w-sm rounded-control border border-line bg-card font-semibold cursor-pointer">
                 שיבוץ לפי סדר השעות
               </button>
+              <h3 className="mb-1.5 mt-6 text-right text-sm font-bold text-muted">או משימה מסוימת</h3>
+              <ul className="space-y-2 text-right">{tasks.map(row)}</ul>
             </div>
           ) : (
             <div className="px-4 py-12 text-center">
@@ -272,7 +276,7 @@ export default function SchedulePage() {
             <ul className="space-y-2">{tasks.map(row)}</ul>
           ) : <>
             <p className="mb-2 text-lg font-bold">
-              {missingPeople ? `חסרים ${missingPeople} אנשים ב־${missingTasks.length} משימות` : "כל המשימות מאוישות"}
+              {missingSummary(missingPeople, missingTasks.length)}
             </p>
             {warnings.length > 0 && (
               <div className="mb-2 space-y-1.5">

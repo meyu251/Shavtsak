@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Assignment, HourSlot, Section, ShiftWarning, Soldier, TaskTemplate } from "@/lib/types";
 import { canScheduleSoldier, fullName } from "@/lib/permissions";
 import { generateHours } from "@/lib/timeUtils";
-import { coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, soldierRanges, splitEvenly } from "@/lib/roster";
+import { coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, soldierRanges, splitEvenly, worstWarning } from "@/lib/roster";
 import * as api from "@/lib/api";
 import { Sheet } from "@/components/ui/Sheet";
 
@@ -193,9 +193,11 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
     setHours({ ...hours, [id]: cur.includes(hour) ? cur.filter(h => h !== hour) : [...cur, hour] });
   }
 
+  // "בחירת N הראשונים": רק מי שפנוי ובלי אזהרה, ולא יותר ממה שחסר
+  const firstFree = fits.filter(s => !hours[s.id] && !probe?.[s.id]?.length).slice(0, cov.missing).map(s => s.id);
+
   function pickFirst() {
-    const n = cov.missing;
-    const ids = fits.filter(s => !hours[s.id] && !probe?.[s.id]?.length).slice(0, n).map(s => s.id);
+    const ids = firstFree;
     if (!ids.length) return;
     const next = { ...hours };
     for (const id of ids) next[id] = [...allHours];
@@ -246,8 +248,9 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
   const warnFor = (id: string) => draftWarnings.filter(w => w.soldierId === id);
   const saveText = (() => {
     const lead = nextLabel ? (dirty ? "שמירה והבאה" : "דילוג") : "שמירה";
-    if (task.hourly) return `${lead}, ${cov.missing ? (cov.missing === 1 ? "חסר 1" : `חסרים ${cov.missing}`) : "כל השעות מלאות"}`;
-    return `${lead}, ${selected.length + locked.length} מתוך ${task.requiredCount}`;
+    const extra = cov.over ? `, עודף ${cov.over}` : "";
+    if (task.hourly) return `${lead}, ${cov.missing ? (cov.missing === 1 ? "חסר 1" : `חסרים ${cov.missing}`) : "כל השעות מלאות"}${extra}`;
+    return `${lead}, ${selected.length + locked.length} מתוך ${task.requiredCount}${extra}`;
   })();
 
   if (confirmClose) {
@@ -264,8 +267,10 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
 
   const row = (s: Soldier, unfitRow: boolean) => {
     const on = !!hours[s.id];
-    const pre = probe?.[s.id]?.[0];
-    const now = warnFor(s.id)[0];
+    // כמה אזהרות לאותו חייל: מציגים את החמורה (חפיפה לפני מנוחה), ובאישור את כולן
+    const pres = [...(probe?.[s.id] ?? [])].sort((x, y) => (x === worstWarning([x, y]) ? -1 : 1));
+    const pre = pres[0];
+    const now = worstWarning(warnFor(s.id));
     const sub = !on && pre ? describeWarning(pre, about).text
       : on && now ? `שובץ למרות האזהרה: ${describeWarning(now, about).text}`
       : `${s.role || "—"}, ${sectionName(s.sectionId)}`;
@@ -284,7 +289,9 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
         </button>
         {ask === s.id && pre && (
           <div role="alert" className="border-b border-[#f0c9c5] bg-bad-soft px-4 py-2.5">
-            <b>{describeWarning(pre, about).title}.</b> {describeWarning(pre, about).text}.
+            {pres.map((w, i) => (
+              <div key={i}><b>{describeWarning(w, about).title}.</b> {describeWarning(w, about).text}.</div>
+            ))}
             <div className="mt-2 flex gap-2">
               <button onClick={() => { setAsk(null); add(s.id); }}
                 className="min-h-11 flex-1 rounded-control border border-line bg-card font-semibold cursor-pointer">לשבץ בכל זאת</button>
@@ -376,9 +383,9 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
         <>
           <div className="flex items-center justify-between px-4 pt-3 text-sm font-bold text-muted">
             <span>פנויים, מי שעשה הכי מעט ראשון</span>
-            {cov.missing > 0 && !task.hourly && (
+            {firstFree.length > 0 && !task.hourly && (
               <button type="button" onClick={pickFirst} className="min-h-11 px-2 text-action cursor-pointer">
-                {cov.missing === 1 ? "בחירת הראשון" : `בחירת ${cov.missing} הראשונים`}
+                {firstFree.length === 1 ? "בחירת הראשון" : `בחירת ${firstFree.length} הראשונים`}
               </button>
             )}
           </div>

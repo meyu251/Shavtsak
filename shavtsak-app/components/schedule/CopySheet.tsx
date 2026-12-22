@@ -88,10 +88,16 @@ export function CopySheet({ from, to, tasks, soldiers, onClose, onCopied }: {
               </div>
             )}
             {(restWarnings > 0 || skipShortRest) && (
-              <button type="button" aria-pressed={skipShortRest} onClick={() => { setPreview(null); setSkip(v => !v); }}
-                className="min-h-11 w-full rounded-control border border-line font-semibold cursor-pointer hover:bg-page">
-                {skipShortRest ? "להעתיק גם את מי שבלי מנוחה" : "להשאיר בחוץ את מי שבלי מנוחה"}
-              </button>
+              <label className="flex min-h-11 w-full items-center gap-3 rounded-control border border-line px-3 py-2 font-semibold cursor-pointer hover:bg-page">
+                <input type="checkbox" checked={skipShortRest} onChange={() => { setPreview(null); setSkip(v => !v); }}
+                  className="h-5 w-5 accent-[var(--color-action)]" />
+                <span>
+                  להשאיר בחוץ את מי שבלי מנוחה
+                  <small className="block text-sm font-normal text-muted">
+                    {skipShortRest ? "פעיל: מי שבלי מנוחה או בחפיפה לא יועתק" : "כבוי: כולם יועתקו, גם עם אזהרה"}
+                  </small>
+                </span>
+              </label>
             )}
             {sorted.map(t => {
               const p = plannedOf(t.id), sk = skippedOf(t.id);
