@@ -11,7 +11,8 @@ import { generateHours, isUniform, buildDisplayRows } from "@/lib/timeUtils";
 import { addDays, parseDate, todayStr } from "@/lib/dates";
 import { showToast } from "@/components/Toast";
 import { SoldierPicker } from "@/components/schedule/SoldierPicker";
-import { coverage } from "@/lib/roster";
+import { ShareSheet } from "@/components/schedule/ShareSheet";
+import { coverage, shareText } from "@/lib/roster";
 import {
   DndContext, closestCenter, DragEndEvent,
   MouseSensor, TouchSensor, useSensor, useSensors,
@@ -61,6 +62,7 @@ export default function SchedulePage() {
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
   const [context, setContext] = useState<DayContext | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   // Drag-to-reorder (per-user, persisted in localStorage)
   const [taskOrder, setTaskOrder] = useState<string[]>([]);
@@ -341,7 +343,13 @@ export default function SchedulePage() {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
-      <AppHeader currentUser={currentUser} onLogout={logout} backHref="/" title='📅 שבצ"ק יומי' />
+      <AppHeader currentUser={currentUser} onLogout={logout} backHref="/" title='📅 שבצ"ק יומי'
+        actions={canEdit && tasks.length > 0 ? (
+          <button onClick={() => setSharing(true)}
+            className="min-h-11 rounded-lg bg-white px-3 text-sm font-semibold text-gray-900 hover:bg-gray-100 cursor-pointer">
+            שיתוף
+          </button>
+        ) : undefined} />
 
       <main className="max-w-5xl mx-auto px-6 py-8 w-full">
         {/* Date picker */}
@@ -543,6 +551,15 @@ export default function SchedulePage() {
           </div>
         );
       })()}
+
+      {sharing && (
+        <ShareSheet
+          date={date}
+          text={shareText(date, tasks, dayAssignments, soldiers)}
+          missing={tasks.reduce((n, t) => n + coverage(t, getAssignmentForTask(t.id)?.slots).missing, 0)}
+          onClose={() => setSharing(false)}
+        />
+      )}
 
       {editingTaskId && currentTask && currentSoldier && (
         <SoldierPicker
