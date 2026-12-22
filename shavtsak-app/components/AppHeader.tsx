@@ -28,6 +28,7 @@ export default function AppHeader({
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only state (localStorage/URL) after hydration; doing it during render would mismatch the server HTML
     setOriginalUser(getImpersonationOriginal());
   }, []);
 
@@ -59,12 +60,12 @@ export default function AppHeader({
     setShowDevPanel(false);
     const { access_token, soldier } = await impersonate(soldierId);
     startImpersonation(access_token, soldier);
-    window.location.href = "/";
+    window.location.assign("/");
   }
 
   function handleStopImpersonation() {
     stopImpersonation();
-    window.location.href = "/";
+    window.location.assign("/");
   }
 
   return (

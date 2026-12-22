@@ -1,0 +1,95 @@
+# Runs on every push and pull request. backend + frontend must pass before merging to master.
+# e2e (Playwright, real browser) reports but does not block: it is slow and still being re-baselined.
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: shavtsak_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ci" --health-interval 5s --health-retries 10
+    defaults: { run: { working-directory: shavtsak-backend } }
+    env:
+      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/shavtsak_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: shavtsak-backend/requirements*.txt }
+      - run: pip install -r requirements-dev.txt
+      - name: tests (incl. migrations) with coverage
+        run: pytest -q --cov=app --cov-branch --cov-report=term --cov-fail-under=85
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: shavtsak-app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: shavtsak-app/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build      # includes the TypeScript check
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true    # non-blocking for now
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: shavtsak_e2e }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ci" --health-interval 5s --health-retries 10
+    env:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/shavtsak_e2e
+      SECRET_KEY: ci-only-not-a-secret-0123456789abcdef
+      FRONTEND_URL: http://localhost:3000
+      BACKEND_URL: http://localhost:8000
+      E2E_BASE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: shavtsak-backend/requirements*.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: shavtsak-app/package-lock.json }
+      - run: pip install -r shavtsak-backend/requirements-dev.txt
+      - name: database schema the way production gets it, then demo data
+        working-directory: shavtsak-backend
+        run: python -m alembic upgrade head && python seed.py --reset
+      - name: start backend
+        working-directory: shavtsak-backend
+        run: nohup uvicorn app.main:app --port 8000 > ../backend.log 2>&1 &
+      - name: build and start frontend
+        working-directory: shavtsak-app
+        run: |
+          npm ci
+          npm run build
+          nohup npx next start -p 3000 > ../frontend.log 2>&1 &
+          npx playwright install --with-deps chromium
+          for i in $(seq 60); do curl -sf http://localhost:8000/health >/dev/null && curl -sf http://localhost:3000/login >/dev/null && break; sleep 1; done
+      - run: npm run e2e
+        working-directory: shavtsak-app
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            shavtsak-app/test-results
+            backend.log
+            frontend.log

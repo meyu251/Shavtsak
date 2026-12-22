@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import {
   getMe, getGoogleLoginUrl, claimSoldier,
-  passwordLogin, register as apiRegister, setPassword as apiSetPassword, useResetCode,
+  passwordLogin, register as apiRegister, setPassword as apiSetPassword, useResetCode as redeemResetCode,
   bootstrapUnit,
 } from "@/lib/api";
 import { saveSession } from "@/lib/useAuth";
@@ -391,7 +391,7 @@ function ForgotPasswordForm({ onBack, onSuccess, onError }: {
     setSubmitting(true);
     setLocalError(null);
     try {
-      const { access_token, soldier } = await useResetCode(identifier.trim(), code.trim(), newPassword);
+      const { access_token, soldier } = await redeemResetCode(identifier.trim(), code.trim(), newPassword);
       onSuccess(access_token, soldier);
     } catch (e: unknown) {
       setLocalError(e instanceof Error ? e.message : "שגיאה");
@@ -723,6 +723,7 @@ function LoginPageInner() {
     }
 
     if (step === "claim" && userId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only state (localStorage/URL) after hydration; doing it during render would mismatch the server HTML
       setState({ mode: "claim", claimUserId: userId });
       return;
     }

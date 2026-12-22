@@ -41,7 +41,6 @@ export const slots = (hs: string[], ...ids: string[]) => hs.map(hour => ({ hour,
 
 /** Every test starts from the demo data. */
 export const test = base.extend<{ fresh: void }>({
-  // eslint-disable-next-line no-empty-pattern
   fresh: [async ({}, use) => {
     if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "")) throw new Error("e2e wipes the DB: DATABASE_URL must be local");
     execFileSync("python", ["seed.py", "--reset"], { cwd: path.resolve(__dirname, "../../../shavtsak-backend"), stdio: "ignore" });

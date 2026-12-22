@@ -87,8 +87,8 @@ export default function TasksPage() {
 
   function formatDuration(start: string, end: string) {
     const [sh, sm] = start.split(':').map(Number);
-    let [eh, em] = end.split(':').map(Number);
-    if (eh < sh || (eh === sh && em < sm)) eh += 24;
+    const [endH, em] = end.split(':').map(Number);
+    const eh = endH < sh || (endH === sh && em < sm) ? endH + 24 : endH;
     const totalMin = (eh * 60 + em) - (sh * 60 + sm);
     const h = Math.floor(totalMin / 60);
     const m = totalMin % 60;

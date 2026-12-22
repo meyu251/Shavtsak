@@ -50,3 +50,5 @@ shavtsak.code-workspace
 # נתוני יחידה אמיתיים — לא לשמור בריפו
 *.xlsx
 *.xls
+shavtsak-backend/.coverage
+shavtsak-backend/htmlcov/

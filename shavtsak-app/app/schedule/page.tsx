@@ -111,6 +111,7 @@ export default function SchedulePage() {
           ...saved.filter((id) => tasks.some((t) => t.id === id)),
           ...tasks.filter((t) => !saved.includes(t.id)).map((t) => t.id),
         ];
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only state (localStorage/URL) after hydration; doing it during render would mismatch the server HTML
         setTaskOrder(merged);
         return;
       } catch { /* fall through */ }

@@ -229,11 +229,11 @@ export default function PhonebookPage() {
                 {fullDetails && (
                   <>
                     <div className="flex justify-between">
-                      <span className="text-gray-500">מ"א</span>
+                      <span className="text-gray-500">מ&quot;א</span>
                       <span className="font-medium" dir="ltr">{selected.personalNumber || '—'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-500">ת"ז</span>
+                      <span className="text-gray-500">ת&quot;ז</span>
                       <span className="font-medium" dir="ltr">{selected.idNumber || '—'}</span>
                     </div>
                     <div className="flex justify-between">

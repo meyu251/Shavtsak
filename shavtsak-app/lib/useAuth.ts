@@ -68,6 +68,7 @@ export function useAuth() {
       return;
     }
     try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only state (localStorage/URL) after hydration; doing it during render would mismatch the server HTML
       setCurrentUser(JSON.parse(raw) as Soldier);
     } catch {
       router.replace("/login");
