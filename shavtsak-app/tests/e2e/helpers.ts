@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { test as base, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { test as base, expect, type Page, type APIRequestContext, type Locator } from "@playwright/test";
 
 export { expect };
 export const CC = "1000001", SC1 = "1000002", SC2 = "1000003", SOLDIER = "1000005"; // see README
@@ -50,3 +50,27 @@ export const test = base.extend<{ fresh: void }>({
 
 /** Local calendar date in Israel, YYYY-MM-DD */
 export const ilDate = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+
+/** The daily board (/schedule) */
+export const board = {
+  /** a task row; its accessible name is "start end name roster status" */
+  row: (page: Page, task: string): Locator =>
+    page.locator("main").getByRole("button", { name: new RegExp(`^\\S+ \\S+ ${task} `) }),
+  /** on an empty day the only entry is "fill in time order" (or copy) */
+  emptyDayFill: async (page: Page) => {
+    await page.getByRole("button", { name: "שיבוץ לפי סדר השעות" }).click();
+    await expect(picker(page)).toBeVisible();
+  },
+};
+
+/** The soldier picker sheet (a native <dialog>) */
+export const picker = (page: Page): Locator => page.getByRole("dialog");
+
+/** Save via API; returns the assignment */
+export async function assignVia(api: Api, taskId: string, date: string, byHour: Record<string, string[]>) {
+  const all = [...new Set(Object.values(byHour).flat())];
+  const r = await api.call("POST", "/assignments", { date, taskId, soldierIds: all,
+    slots: Object.entries(byHour).map(([hour, soldierIds]) => ({ hour, soldierIds })) });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+}

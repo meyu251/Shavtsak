@@ -33,7 +33,8 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:8000/:path*",
+        // the local backend; API_PROXY_TARGET lets tests and CI run it on another port (read at build time)
+        destination: `${process.env.API_PROXY_TARGET ?? "http://localhost:8000"}/:path*`,
       },
     ];
   },

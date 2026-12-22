@@ -5,9 +5,10 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "tests/e2e",
   workers: 1,                 // tests share one database
+  retries: process.env.CI ? 1 : 0,   // on CI a pass on retry is reported as "flaky", not hidden
   timeout: 40_000,
   expect: { timeout: 6_000 },
-  reporter: [["list"]],
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     viewport: { width: 390, height: 844 },   // the product is used on a phone
