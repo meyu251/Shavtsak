@@ -163,14 +163,14 @@ function ProfileInner() {
             </Field>
             <Field label="מספר אישי">
               <input
-                type="text" value={form.personalNumber} dir="ltr"
+                type="text" value={form.personalNumber} dir="ltr" disabled={!!soldier.personalNumber}
                 onChange={e => setForm({ ...form, personalNumber: e.target.value })}
                 className={inputCls} placeholder="0000000"
               />
             </Field>
             <Field label="תעודת זהות">
               <input
-                type="text" value={form.idNumber} dir="ltr"
+                type="text" value={form.idNumber} dir="ltr" disabled={!!soldier.idNumber}
                 onChange={e => setForm({ ...form, idNumber: e.target.value })}
                 className={missingCls(form.idNumber)} placeholder="000000000"
               />

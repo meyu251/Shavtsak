@@ -42,10 +42,6 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export type PublicSoldier = Pick<Soldier, "id" | "firstName" | "lastName" | "rank" | "role" | "permissionLevel">;
 
-export async function login(soldierId: string): Promise<{ access_token: string; soldier: Soldier }> {
-  return req("POST", "/auth/login", { soldierId });
-}
-
 /** מחזיר את החייל המחובר לפי ה-JWT הנוכחי — לשימוש אחרי כניסה עם Google */
 export async function getMe(): Promise<Soldier & { hasPassword: boolean; isDeveloper: boolean }> {
   return req("GET", "/auth/me");
@@ -72,8 +68,8 @@ export async function register(identifier: string, password: string, code: strin
 }
 
 /** הגדרת סיסמא למשתמש המחובר */
-export async function setPassword(password: string): Promise<void> {
-  return req("POST", "/auth/password/set", { password });
+export async function setPassword(password: string, currentPassword?: string): Promise<{ access_token?: string }> {
+  return req("POST", "/auth/password/set", { password, currentPassword });
 }
 
 /** מפקד מייצר קוד איפוס לחייל */

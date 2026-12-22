@@ -1,7 +1,7 @@
 ﻿"use client";
 import React from "react";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import {
@@ -323,9 +323,9 @@ function SetPasswordForm({ token, soldier, onSuccess }: {
     try {
       // set token in localStorage so the API call is authenticated
       localStorage.setItem("shavtsak_token", token);
-      await apiSetPassword(password);
+      const res = await apiSetPassword(password);
       // only save full session after password is confirmed saved in DB
-      saveSession(token, soldier);
+      saveSession(res.access_token ?? token, { ...soldier, hasPassword: true });
       onSuccess();
     } catch (e: unknown) {
       localStorage.removeItem("shavtsak_token");
@@ -692,14 +692,19 @@ function LoginPageInner() {
   const router = useRouter();
   const params = useSearchParams();
   const [state, setState] = useState<PageState>({ mode: "loading" });
+  const tokenHandled = useRef(false); // ניקוי הכתובת מפעיל את ה-effect שוב
 
   useEffect(() => {
-    const token  = params.get("token");
+    if (tokenHandled.current) return;
+    // השרת שולח את ה-token אחרי # (לא נרשם ביומנים). ?token נתמך עד שהשרת החדש נפרס.
+    const token  = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? params.get("token");
     const err    = params.get("error");
     const step   = params.get("step");
     const userId = params.get("userId");
 
     if (token) {
+      tokenHandled.current = true;
+      window.history.replaceState(null, "", "/login");
       localStorage.setItem("shavtsak_token", token);
       getMe()
         .then(soldier => {
