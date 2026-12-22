@@ -124,6 +124,7 @@ export interface SoldierLoad {
 export interface DayContext {
   date: string;
   loadFrom: string;
+  minRestHours: number; // אזהרת מנוחה מתחת לסף הזה
   assignments: Assignment[];
   warnings: ShiftWarning[];
   soldiers: SoldierLoad[];

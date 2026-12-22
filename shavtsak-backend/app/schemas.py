@@ -182,6 +182,7 @@ class LoadOut(BaseModel):
 class DayContextOut(BaseModel):
     date: str
     loadFrom: str
+    minRestHours: float  # סף אזהרת המנוחה, להצגה במסך
     assignments: List[AssignmentOut]
     warnings: List[WarningOut]
     soldiers: List[LoadOut]

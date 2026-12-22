@@ -8,7 +8,8 @@ from app import models, permissions as perms, schemas
 from app.isolation import company_soldier_ids, get_actor_company_id
 from app.services import shift_time as st
 
-MIN_REST_HOURS = 8
+# אזהרת מנוחה: פחות מזה בין סוף משימה לתחילת הבאה (החלטה 6). ערך אחד, להחלפה באלגוריתם עתידי
+MIN_REST_HOURS = 4
 Slots = dict[str, list[str]]  # שעה → חיילים, לפי סדר
 
 
@@ -191,7 +192,7 @@ def day_context(company_id: str, day: str, db: Session) -> schemas.DayContextOut
             load.shifts.append(shift_out(s))
     today = [a for a in assignments if a.date == day]
     return schemas.DayContextOut(
-        date=day, loadFrom=first, assignments=[to_out(a) for a in today],
+        date=day, loadFrom=first, minRestHours=MIN_REST_HOURS, assignments=[to_out(a) for a in today],
         warnings=warnings_for(shifts, {(a.date, a.taskId) for a in today}), soldiers=list(loads.values()))
 
 

@@ -130,12 +130,35 @@ def test_night_shift_then_next_morning_is_a_rest_warning(login):
     assert cmdr.post("/schedule/check", json={"date": "2027-01-04", "taskId": "3", "soldierIds": ["5"]}).json()[0]["type"] == "rest"
 
 
+def task(api, start, end, name="בדיקת מנוחה"):
+    r = api.post("/tasks", json={**TASK, "name": name, "startTime": start, "endTime": end})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
 def test_overlap_and_enough_rest(login):
     cmdr = login(COMPANY_CMDR)
     put(cmdr, "1", ["5", "4"])
     w = put(cmdr, "4", ["5"], slots=[{"hour": "08:00", "soldierIds": ["5"]}])["warnings"]
     assert [(x["soldierId"], x["type"]) for x in w] == [("5", "overlap")]
-    assert put(cmdr, "3", ["4"])["warnings"] == []           # 15:00 עד 23:00 = 8 שעות בדיוק
+    assert put(cmdr, "3", ["4"])["warnings"] == []           # 15:00 עד 23:00 = 8 שעות
+
+
+def test_rest_warning_is_below_four_hours(login):
+    """החלטה 6: אזהרה רק כשיש פחות מ-4 שעות בין משימות, כולל מול היום הקודם."""
+    from app.services.schedule import MIN_REST_HOURS
+    assert MIN_REST_HOURS == 4
+    cmdr = login(COMPANY_CMDR)
+    put(cmdr, "1", ["5", "4"])                               # 07:00-15:00
+    exactly_four, short = task(cmdr, "19:00", "21:00", "ארבע"), task(cmdr, "18:30", "20:00", "שלוש וחצי")
+    assert put(cmdr, exactly_four, ["5"])["warnings"] == []
+    w = put(cmdr, short, ["4"])["warnings"]
+    assert [(x["soldierId"], x["type"], x["restHours"]) for x in w] == [("4", "rest", 3.5)]
+    put(cmdr, "3", ["6", "7"], "2027-01-04")                  # 23:00-07:00 ביום הקודם
+    ten, eleven = task(cmdr, "10:00", "12:00", "עשר"), task(cmdr, "11:00", "13:00", "אחת עשרה")
+    assert [x["type"] for x in put(cmdr, ten, ["6"])["warnings"]] == ["rest"]
+    assert put(cmdr, eleven, ["7"])["warnings"] == []
+    assert cmdr.get(f"/schedule/context?date={DAY}").json()["minRestHours"] == 4
 
 
 def test_check_saves_nothing(login):
