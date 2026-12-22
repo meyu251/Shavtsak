@@ -90,6 +90,10 @@ def move_section_to_company(section: models.Section, new_company_id: str | None,
     if new_company_id is None:
         if old_company is not None and old_company.is_auto:
             return  # כבר בעוטפת משלה
+        if old_company is not None:
+            from app.services.schedule import drop_future  # ייבוא מקומי: השירות מייבא את הקובץ הזה
+            leaving = [r[0] for r in db.query(models.Soldier.id).filter(models.Soldier.sectionId == section.id)]
+            drop_future(leaving, old_company.id, db)
         section.company_id = create_auto_company(section.name, db).id
         db.query(models.Soldier).filter(models.Soldier.sectionId == section.id) \
             .update({"company_id": section.company_id}, synchronize_session=False)

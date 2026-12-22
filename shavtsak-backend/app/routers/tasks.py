@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
@@ -5,18 +6,21 @@ from app.database import get_db
 from app import models, schemas
 from app.auth import get_current_soldier
 from app.isolation import get_actor_company_id
-from app import permissions as perms
+from app import audit, permissions as perms
 import uuid
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
 @router.get("", response_model=List[schemas.TaskOut])
-def get_tasks(db: Session = Depends(get_db), actor: models.Soldier = Depends(get_current_soldier)):
+def get_tasks(includeArchived: bool = False, db: Session = Depends(get_db), actor: models.Soldier = Depends(get_current_soldier)):
     company_id = get_actor_company_id(actor, db)
     if company_id is None:
         return []
-    return db.query(models.TaskTemplate).filter(models.TaskTemplate.company_id == company_id).all()
+    q = db.query(models.TaskTemplate).filter(models.TaskTemplate.company_id == company_id)
+    if not includeArchived:
+        q = q.filter(models.TaskTemplate.archived_at.is_(None))
+    return q.order_by(models.TaskTemplate.startTime, models.TaskTemplate.name).all()
 
 
 @router.post("", response_model=schemas.TaskOut)
@@ -57,9 +61,23 @@ def delete_task(task_id: str, db: Session = Depends(get_db), actor: models.Soldi
     company_id = get_actor_company_id(actor, db)
     if task.company_id != company_id:
         raise HTTPException(status_code=403, detail="אין הרשאה")
-    # מחיקת משימה מוחקת גם את השיבוצים שלה (אחרת המחיקה נכשלת על מפתח זר)
-    for a in task.assignments:
-        db.delete(a)
-    db.delete(task)
+    kept = db.query(models.Assignment).filter(models.Assignment.taskId == task_id).count()
+    if kept:
+        task.archived_at = datetime.now(timezone.utc)  # השיבוצים נשמרים
+    else:
+        db.delete(task)
+    audit.record(db, actor, "task.archive" if kept else "task.delete", task_id, name=task.name)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "archived": bool(kept), "keptAssignments": kept}
+
+
+@router.post("/{task_id}/restore", response_model=schemas.TaskOut)
+def restore_task(task_id: str, db: Session = Depends(get_db), actor: models.Soldier = Depends(get_current_soldier)):
+    perms.require(perms.can_manage_tasks(actor), "אין הרשאה לנהל משימות")
+    task = db.query(models.TaskTemplate).filter(models.TaskTemplate.id == task_id).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="משימה לא נמצאה")
+    perms.require(task.company_id == get_actor_company_id(actor, db), "אין הרשאה")
+    task.archived_at = None
+    db.commit()
+    return task

@@ -52,11 +52,14 @@ def test_other_unit_cannot_touch_company_tasks(login):
     assert dana.delete("/tasks/1").status_code == 403
 
 
-def test_delete_task_that_has_assignments(login):
+def test_deleting_a_task_with_assignments_archives_it(login):
     cmdr = login(COMPANY_CMDR)
     cmdr.post("/assignments", json={"date": "2026-12-01", "taskId": "1", "soldierIds": ["5"]})
-    assert cmdr.delete("/tasks/1").status_code == 200
-    assert cmdr.get("/assignments").json() == []
+    assert cmdr.delete("/tasks/1").json() == {"ok": True, "archived": True, "keptAssignments": 1}
+    assert "1" not in task_ids(cmdr)
+    assert {t["id"]: t["archived"] for t in cmdr.get("/tasks?includeArchived=true").json()}["1"] is True
+    assert len(cmdr.get("/assignments").json()) == 1
+    assert cmdr.post("/tasks/1/restore").status_code == 200 and "1" in task_ids(cmdr)
 
 
 # ── schedule ──────────────────────────────────────────────────────────────────
@@ -64,7 +67,7 @@ def test_delete_task_that_has_assignments(login):
 def test_commander_schedules_and_soldier_sees_it_in_my_tasks(login):
     cmdr = login(COMPANY_CMDR)
     r = cmdr.post("/assignments", json={"date": "2026-12-01", "taskId": "4", "soldierIds": ["5", "6"],
-                                        "slots": [{"hour": "07:00", "soldierIds": ["5"]}]})
+                                        "slots": [{"hour": "07:00", "soldierIds": ["5", "6"]}]})
     assert r.status_code == 200, r.text
     mine = login(SOLDIER_S1).get("/assignments").json()
     assert [a["taskId"] for a in mine] == ["4"] and "5" in mine[0]["soldierIds"]
@@ -74,7 +77,7 @@ def test_cannot_double_book_task_on_same_day(login):
     cmdr = login(COMPANY_CMDR)
     body = {"date": "2026-12-01", "taskId": "1", "soldierIds": ["5"]}
     assert cmdr.post("/assignments", json=body).status_code == 200
-    assert cmdr.post("/assignments", json=body).status_code == 400
+    assert cmdr.post("/assignments", json=body).status_code == 409
 
 
 def test_soldier_cannot_schedule_unless_given_schedule_permission(login):
@@ -93,7 +96,7 @@ def test_section_commander_schedules_own_soldiers(login):
 def test_cannot_assign_soldiers_or_tasks_of_another_unit(login):
     cmdr = login(COMPANY_CMDR)
     assert cmdr.post("/assignments", json={"date": "2026-12-01", "taskId": "1", "soldierIds": ["9"]}).status_code == 403
-    assert cmdr.post("/assignments", json={"date": "2026-12-01", "taskId": "1", "soldierIds": ["5"],
+    assert cmdr.post("/assignments", json={"date": "2026-12-01", "taskId": "1", "soldierIds": [],
                                            "slots": [{"hour": "08:00", "soldierIds": ["9"]}]}).status_code == 403
     assert cmdr.post("/assignments", json={"date": "2026-12-01", "taskId": "6", "soldierIds": ["5"]}).status_code == 403
     dana = login(INDEPENDENT_CMDR)

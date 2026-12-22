@@ -3,21 +3,25 @@ schemas.py — הגדרת צורת הנתונים שנכנסים ויוצאים 
 Pydantic מוודא שהנתונים תקינים לפני שמגיעים לקוד.
 """
 
-from pydantic import BaseModel, Field, AliasChoices
-from typing import Annotated, Optional, List
+from pydantic import AliasChoices, BaseModel, Field, StringConstraints, field_validator
+from datetime import date as Date
+from typing import Annotated, List, Literal, Optional
 
 # bcrypt מתעלם מכל מה שאחרי 72 בתים. האורך המינימלי נבדק ב-router עם הודעה בעברית
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Short = Annotated[str, Field(max_length=200)]
+HHMM = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 Password = Annotated[str, Field(max_length=72, pattern=r"^[^\x00]*$")]
 
 
 # ── Companies ─────────────────────────────────────────────────────────────────
 
 class CompanyCreate(BaseModel):
-    name: str
+    name: Name
     battalion_id: Optional[str] = None
 
 class CompanyUpdate(BaseModel):
-    name: str
+    name: Name
     battalion_id: Optional[str] = None
 
 class CompanyOut(BaseModel):
@@ -32,11 +36,11 @@ class CompanyOut(BaseModel):
 # ── Sections ──────────────────────────────────────────────────────────────────
 
 class SectionCreate(BaseModel):
-    name: str
+    name: Name
     company_id: Optional[str] = None
 
 class SectionUpdate(BaseModel):
-    name: str
+    name: Name
     company_id: Optional[str] = None
 
 class SectionOut(BaseModel):
@@ -49,20 +53,20 @@ class SectionOut(BaseModel):
 # ── Soldiers ──────────────────────────────────────────────────────────────────
 
 class SoldierCreate(BaseModel):
-    firstName: str
-    lastName: str
-    phone: str = ""
-    role: str = ""
-    rank: str
+    firstName: Name
+    lastName: Name
+    phone: Short = ""
+    role: Short = ""
+    rank: Name
     isActive: bool = True
     sectionId: Optional[str] = None
-    personalNumber: Optional[str] = None
-    idNumber: Optional[str] = None
-    address: Optional[str] = None
-    birthDate: Optional[str] = None
+    personalNumber: Optional[Short] = None
+    idNumber: Optional[Short] = None
+    address: Optional[Short] = None
+    birthDate: Optional[Short] = None
     permissionLevel: str = "soldier"
     extraPermissions: List[str] = []
-    email: Optional[str] = None
+    email: Optional[Short] = None
     managedCompanyId: Optional[str] = None
 
 class SoldierUpdate(SoldierCreate):
@@ -92,12 +96,12 @@ class SoldierOut(BaseModel):
 # ── Task Templates ────────────────────────────────────────────────────────────
 
 class TaskCreate(BaseModel):
-    name: str
-    startTime: str
-    endTime: str
-    requiredCount: int = 1
-    location: str = ""
-    notes: str = ""
+    name: Name
+    startTime: HHMM
+    endTime: HHMM
+    requiredCount: int = Field(1, ge=1, le=500)
+    location: Short = ""
+    notes: str = Field("", max_length=5000)
     hourly: bool = False
 
 class TaskUpdate(TaskCreate):
@@ -112,44 +116,100 @@ class TaskOut(BaseModel):
     location: str
     notes: str
     hourly: bool
+    archived: bool = Field(False, validation_alias=AliasChoices("archived_at", "archived"))
+
+    @field_validator("archived", mode="before")
+    @classmethod
+    def _archived(cls, v):
+        return bool(v)
+
     model_config = {"from_attributes": True}
 
 
 # ── Assignments ───────────────────────────────────────────────────────────────
 
 class HourSlotIn(BaseModel):
-    hour: str
+    hour: HHMM
     soldierIds: List[str]
 
 class AssignmentCreate(BaseModel):
-    date: str           # "2026-04-15"
+    date: Date          # "2026-04-15"
     taskId: str
-    soldierIds: List[str]
+    soldierIds: List[str] = []
     slots: List[HourSlotIn] = []
 
 class AssignmentUpdate(BaseModel):
     soldierIds: List[str]
     slots: List[HourSlotIn] = []
+    version: Optional[int] = None  # הגרסה שהמסך ראה. חסר = בלי בדיקה (מסך ישן)
 
 class HourSlotOut(BaseModel):
     hour: str
     soldierIds: List[str]
 
+class ShiftOut(BaseModel):
+    date: str    # יום השבצ"ק (יום ההתחלה)
+    taskId: str
+    taskName: str
+    start: str   # "2026-12-23T23:00", שעון ישראל
+    end: str     # "2026-12-24T07:00"
+
+class WarningOut(BaseModel):
+    soldierId: str
+    type: Literal["overlap", "rest"]
+    restHours: Optional[float] = None  # רק ב-rest
+    first: ShiftOut
+    second: ShiftOut
+
 class AssignmentOut(BaseModel):
     id: str
     date: str
     taskId: str
+    version: int
     soldierIds: List[str]
     slots: List[HourSlotOut]
-    model_config = {"from_attributes": True}
+    warnings: Optional[List[WarningOut]] = None  # רק בתשובה לשמירה
+
+class LoadOut(BaseModel):
+    soldierId: str
+    hours: float = 0
+    nightHours: float = 0
+    shabbatHours: float = 0
+    shifts: List[ShiftOut] = []  # אתמול, היום ומחר
+
+class DayContextOut(BaseModel):
+    date: str
+    loadFrom: str
+    assignments: List[AssignmentOut]
+    warnings: List[WarningOut]
+    soldiers: List[LoadOut]
+
+class CopyIn(BaseModel):
+    fromDate: Date
+    toDate: Date
+
+class CopySkip(BaseModel):
+    taskId: str
+    reason: Literal["exists", "archived", "empty"]
+
+class CopyDrop(BaseModel):
+    taskId: str
+    soldierId: str
+    reason: Literal["inactive", "not_allowed"]
+
+class CopyOut(BaseModel):
+    created: List[AssignmentOut] = []
+    skipped: List[CopySkip] = []
+    dropped: List[CopyDrop] = []
+    warnings: List[WarningOut] = []
 
 
 # ── Extra Contacts ────────────────────────────────────────────────────────────
 
 class ContactCreate(BaseModel):
-    name: str
-    phone: str = ""
-    notes: str = ""
+    name: Name
+    phone: Short = ""
+    notes: str = Field("", max_length=5000)
 
 class ContactUpdate(ContactCreate):
     pass
@@ -220,9 +280,9 @@ class RotateCodeRequest(BaseModel):
 
 
 class BootstrapIn(BaseModel):
-    firstName: str
-    lastName: str
-    rank: str
+    firstName: Short
+    lastName: Short
+    rank: Name
     personalNumber: Optional[str] = None
     idNumber: Optional[str] = None
     phone: str = ""

@@ -6,6 +6,8 @@ seed.py — מאכלס את בסיס הנתונים עם נתוני ברירת �
        python seed.py --reset   (מוחק את כל הנתונים וזורע מחדש — רק על DB של דמו!)
 """
 
+from sqlalchemy import inspect
+from app.config import IS_DEV
 from app.database import SessionLocal, engine, Base
 from app import models
 from app.routers.auth import pwd_context
@@ -14,11 +16,14 @@ import sys
 
 DEMO_PASSWORD = "123456"
 
-Base.metadata.create_all(bind=engine)
+if not inspect(engine).has_table("soldiers"):
+    sys.exit("הטבלאות לא קיימות. הרץ קודם: python -m alembic upgrade head")
 db = SessionLocal()
 
 # ── איפוס (--reset): מוחק את כל השורות בכל הטבלאות, המבנה נשאר ──────────────
 if "--reset" in sys.argv:
+    if not IS_DEV:
+        sys.exit("איפוס מותר רק עם ENVIRONMENT=development")
     for table in reversed(Base.metadata.sorted_tables):
         db.execute(table.delete())
     db.commit()

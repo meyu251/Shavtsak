@@ -140,6 +140,7 @@ class AuditLog(Base):
 class SoldierExtraPermission(Base):
     """הרשאות נוספות לחייל — כל שורה = הרשאה אחת (extended_data / management / schedule / tasks)"""
     __tablename__ = "soldier_extra_permissions"
+    __table_args__ = (UniqueConstraint("soldier_id", "permission", name="uq_soldier_permission"),)
 
     id = Column(String, primary_key=True, default=new_id)
     soldier_id = Column(String, ForeignKey("soldiers.id"), nullable=False)
@@ -162,6 +163,7 @@ class TaskTemplate(Base):
     notes = Column(Text, default="")
     hourly = Column(Boolean, default=False)
     company_id = Column(String, ForeignKey("companies.id"), nullable=True)
+    archived_at = Column(DateTime(timezone=True), nullable=True)  # משימה שיש לה שיבוצים לא נמחקת אלא עוברת לארכיון
 
     assignments = relationship("Assignment", back_populates="task")
 
@@ -170,10 +172,15 @@ class TaskTemplate(Base):
 
 class Assignment(Base):
     __tablename__ = "assignments"
+    __table_args__ = (UniqueConstraint("date", "taskId", name="uq_assignment_date_task"),)
 
     id = Column(String, primary_key=True, default=new_id)
     date = Column(String, nullable=False)   # "2026-04-15"
     taskId = Column(String, ForeignKey("task_templates.id"), nullable=False)
+
+    version = Column(Integer, nullable=False, default=1, server_default="1")  # עולה בכל שמירה; מונע דריסה
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    updated_by = Column(String, nullable=True)  # מזהה חייל, בלי מפתח זר
 
     task = relationship("TaskTemplate", back_populates="assignments")
     soldiers = relationship("AssignmentSoldier", back_populates="assignment", cascade="all, delete-orphan")
@@ -183,6 +190,7 @@ class Assignment(Base):
 class AssignmentSoldier(Base):
     """חיילים משובצים למשימה — כל שורה = חייל אחד בשיבוץ"""
     __tablename__ = "assignment_soldiers"
+    __table_args__ = (UniqueConstraint("assignment_id", "soldier_id", name="uq_assignment_soldier"),)
 
     id = Column(String, primary_key=True, default=new_id)
     assignment_id = Column(String, ForeignKey("assignments.id"), nullable=False)
@@ -194,6 +202,7 @@ class AssignmentSoldier(Base):
 class HourSlot(Base):
     """פירוט שעתי — שעה ספציפית בתוך שיבוץ"""
     __tablename__ = "hour_slots"
+    __table_args__ = (UniqueConstraint("assignment_id", "hour", name="uq_hour_slot"),)
 
     id = Column(String, primary_key=True, default=new_id)
     assignment_id = Column(String, ForeignKey("assignments.id"), nullable=False)
@@ -206,6 +215,7 @@ class HourSlot(Base):
 class HourSlotSoldier(Base):
     """חיילים בשעה ספציפית"""
     __tablename__ = "hour_slot_soldiers"
+    __table_args__ = (UniqueConstraint("hour_slot_id", "soldier_id", name="uq_hour_slot_soldier"),)
 
     id = Column(String, primary_key=True, default=new_id)
     hour_slot_id = Column(String, ForeignKey("hour_slots.id"), nullable=False)
@@ -232,6 +242,8 @@ Index("ix_assignment_date", Assignment.date)
 Index("ix_soldier_email", Soldier.email)
 Index("ix_audit_at", AuditLog.at)
 Index("ix_assignment_soldier_assignment", AssignmentSoldier.assignment_id)
+Index("ix_assignment_soldier_soldier", AssignmentSoldier.soldier_id)
+Index("ix_hour_slot_soldier_soldier", HourSlotSoldier.soldier_id)
 Index("ix_hour_slot_assignment", HourSlot.assignment_id)
 Index("ix_hour_slot_soldier_slot", HourSlotSoldier.hour_slot_id)
 # Hierarchy + isolation indexes
