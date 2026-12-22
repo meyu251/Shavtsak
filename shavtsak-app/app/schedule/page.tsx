@@ -2,14 +2,16 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { Soldier, TaskTemplate, Assignment, HourSlot } from "@/lib/types";
-import { fullName, canAccessSchedule, canScheduleSoldier } from "@/lib/permissions";
+import { Soldier, TaskTemplate, Assignment, Section, DayContext } from "@/lib/types";
+import { fullName, canAccessSchedule } from "@/lib/permissions";
 import { useAuth } from "@/lib/useAuth";
 import AppHeader from "@/components/AppHeader";
 import * as api from "@/lib/api";
 import { generateHours, isUniform, buildDisplayRows } from "@/lib/timeUtils";
 import { addDays, parseDate, todayStr } from "@/lib/dates";
 import { showToast } from "@/components/Toast";
+import { SoldierPicker } from "@/components/schedule/SoldierPicker";
+import { coverage } from "@/lib/roster";
 import {
   DndContext, closestCenter, DragEndEvent,
   MouseSensor, TouchSensor, useSensor, useSensors,
@@ -55,12 +57,10 @@ export default function SchedulePage() {
   // Detail view modal
   const [viewingTaskId, setViewingTaskId] = useState<string | null>(null);
 
-  // Edit modal
+  // בחירת חיילים
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [soldierHours, setSoldierHours] = useState<Record<string, string[]>>({});
-  // הגרסה שנטענה כשהעריכה נפתחה, גם אם הרשימה התרעננה ברקע מאז
-  const [editingVersion, setEditingVersion] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [context, setContext] = useState<DayContext | null>(null);
 
   // Drag-to-reorder (per-user, persisted in localStorage)
   const [taskOrder, setTaskOrder] = useState<string[]>([]);
@@ -72,10 +72,11 @@ export default function SchedulePage() {
   );
 
   useEffect(() => {
-    Promise.all([api.getSoldiers(), api.getTasks(true)])
-      .then(([s, t]) => {
+    Promise.all([api.getSoldiers(), api.getTasks(true), api.getSections()])
+      .then(([s, t, sec]) => {
         setSoldiers(s);
         setAllTasks(t);
+        setSections(sec);
       })
       .catch(() => showToast('שגיאה בטעינת הנתונים'));
   }, []);
@@ -92,6 +93,20 @@ export default function SchedulePage() {
     document.addEventListener("visibilitychange", onFocus);
     return () => { current = false; document.removeEventListener("visibilitychange", onFocus); };
   }, [date]);
+
+  // שעות עומס ואזהרות מהשרת (רק למי שמשבץ; לחייל אין גישה)
+  const [contextTick, setContextTick] = useState(0);
+  const canLoadContext = !!currentUser && canAccessSchedule(currentUser);
+  useEffect(() => {
+    if (!canLoadContext) return;
+    let live = true;
+    api.getDayContext(date).then(c => { if (live) setContext(c); }).catch(() => { if (live) setContext(null); });
+    return () => { live = false; };
+  }, [date, canLoadContext, contextTick]);
+  const loads = useMemo(
+    () => Object.fromEntries((context?.date === date ? context.soldiers : []).map(l => [l.soldierId, l.hours])),
+    [context, date]
+  );
 
   // משימה בארכיון מוצגת רק ביום שיש לה שיבוץ
   const tasks = useMemo(
@@ -172,122 +187,29 @@ export default function SchedulePage() {
   // ── Edit handlers ─────────────────────────────────────────────────────────
 
   function startEditing(task: TaskTemplate) {
-    const taskHours = generateHours(task.startTime, task.endTime);
-    const existing = getAssignmentForTask(task.id);
     setEditingTaskId(task.id);
-    setEditingVersion(existing?.version ?? null);
+  }
 
-    if (existing?.slots?.length) {
-      const sh: Record<string, string[]> = {};
-      existing.slots.forEach((slot) => {
-        slot.soldierIds.forEach((sid) => {
-          if (!sh[sid]) sh[sid] = [];
-          sh[sid].push(slot.hour);
-        });
-      });
-      setSoldierHours(sh);
-    } else if (existing?.soldierIds.length) {
-      const sh: Record<string, string[]> = {};
-      existing.soldierIds.forEach((sid) => { sh[sid] = [...taskHours]; });
-      setSoldierHours(sh);
-    } else {
-      setSoldierHours({});
+  function onPickerSaved(saved: Assignment | null, removedId?: string) {
+    const task = tasks.find(t => t.id === editingTaskId);
+    if (saved) {
+      setAssignments(prev => [...prev.filter(a => a.id !== saved.id), saved]);
+      const missing = task ? coverage(task, saved.slots).missing : 0;
+      showToast(`${task?.name ?? 'השיבוץ'}: נשמר${missing ? `, עוד חסר ${missing}` : ''}`, 'success');
+    } else if (removedId) {
+      setAssignments(prev => prev.filter(a => a.id !== removedId));
+      showToast(`${task?.name ?? 'השיבוץ'}: השיבוץ הוסר`, 'success');
     }
+    setContextTick(t => t + 1);
   }
 
-  function cancelEditing() {
-    setEditingTaskId(null);
-    setSoldierHours({});
-  }
-
-  function toggleSoldier(soldierId: string, taskHours: string[]) {
-    setSoldierHours((prev) => {
-      if (prev[soldierId] !== undefined) {
-        const next = { ...prev };
-        delete next[soldierId];
-        return next;
-      }
-      const defaultHours = currentTask?.hourly ? [] : [...taskHours];
-      return { ...prev, [soldierId]: defaultHours };
-    });
-  }
-
-  function toggleHour(soldierId: string, hour: string) {
-    setSoldierHours((prev) => {
-      const current = prev[soldierId] ?? [];
-      const newHours = current.includes(hour)
-        ? current.filter((h) => h !== hour)
-        : [...current, hour].sort();
-      if (!newHours.length) {
-        const next = { ...prev };
-        delete next[soldierId];
-        return next;
-      }
-      return { ...prev, [soldierId]: newHours };
-    });
-  }
-
-  async function saveAssignment() {
-    if (!editingTaskId || !currentTask) return;
-    setSaving(true);
-    try {
-      const withoutHours = Object.entries(soldierHours).filter(([, hours]) => !hours.length).map(([id]) => getSoldierById(id));
-      if (withoutHours.length) {
-        showToast(`לא נבחרו שעות: ${withoutHours.map(s => s ? fullName(s) : '').join(', ')}. צריך לסמן שעות או להסיר את הסימון.`);
-        return;
-      }
-      const taskHours = generateHours(currentTask.startTime, currentTask.endTime);
-
-      const slots: HourSlot[] = taskHours.map((hour) => ({
-        hour,
-        soldierIds: Object.entries(soldierHours)
-          .filter(([, hours]) => hours.includes(hour))
-          .map(([id]) => id),
-      }));
-
-      const allSoldierIds = [
-        ...new Set(
-          Object.entries(soldierHours)
-            .filter(([, hours]) => hours.length > 0)
-            .map(([id]) => id)
-        ),
-      ];
-
-      const existing = assignments.find(a => a.date === date && a.taskId === editingTaskId);
-      if (existing) {
-        if (!allSoldierIds.length) {
-          await api.deleteAssignment(existing.id, editingVersion ?? existing.version);
-          setAssignments(prev => prev.filter(a => a.id !== existing.id));
-        } else {
-          const updated = await api.updateAssignment(existing.id, { soldierIds: allSoldierIds, slots, version: editingVersion ?? existing.version });
-          setAssignments(prev => prev.map(a => a.id === existing.id ? updated : a));
-        }
-      } else if (allSoldierIds.length) {
-        const created = await api.createAssignment({ date, taskId: editingTaskId, soldierIds: allSoldierIds, slots });
-        setAssignments(prev => [...prev, created]);
-      }
-      setEditingTaskId(null);
-      setSoldierHours({});
-      showToast('השיבוץ נשמר', 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'השיבוץ לא נשמר. נסו שוב.');
-      if (err instanceof api.ApiError && err.current) {
-        // מישהו שמר לפנינו: מציגים את הגרסה שלו, והעריכה נסגרת כדי לא לדרוס
-        const latest = err.current;
-        setAssignments(prev => [...prev.filter(a => a.id !== latest.id), latest]);
-        cancelEditing();
-      }
-    } finally {
-      setSaving(false);
-    }
+  function onPickerConflict(current: Assignment) {
+    showToast('השיבוץ השתנה בינתיים. מוצגת הגרסה העדכנית, אפשר לערוך שוב');
+    setAssignments(prev => [...prev.filter(a => a.id !== current.id && !(a.taskId === current.taskId && a.date === current.date)), current]);
+    setContextTick(t => t + 1);
   }
 
   const currentTask = tasks.find((t) => t.id === editingTaskId);
-  const currentTaskHours = useMemo(
-    () => (currentTask ? generateHours(currentTask.startTime, currentTask.endTime) : []),
-    [currentTask]
-  );
-
   const viewingTask = tasks.find((t) => t.id === viewingTaskId);
 
   if (!currentUser) return null;
@@ -303,7 +225,6 @@ export default function SchedulePage() {
     const assignment = getAssignmentForTask(task.id);
     const filled = assignment?.soldierIds.length ?? 0;
     const needed = task.requiredCount;
-    const isComplete = filled >= needed;
     const taskHours = generateHours(task.startTime, task.endTime);
     const hasSlots = !!assignment?.slots?.length;
     const uniform = hasSlots && isUniform(assignment!.slots!, taskHours);
@@ -623,91 +544,20 @@ export default function SchedulePage() {
         );
       })()}
 
-      {/* ── Assignment Edit Modal ─────────────────────────────────────────────── */}
-      {editingTaskId && currentTask && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
-            <h2 className="text-lg font-bold mb-1">שיבוץ: {currentTask.name}</h2>
-            <p className="text-sm text-gray-500 mb-4" dir="ltr">
-              {currentTask.startTime} – {currentTask.endTime} | נדרש: {currentTask.requiredCount} אנשים
-            </p>
-
-            <div className="overflow-y-auto flex-1 space-y-0.5 mb-4">
-              {currentSoldier && soldiers.filter(s => canScheduleSoldier(currentSoldier, s) && (s.isActive || soldierHours[s.id])).map((soldier) => {
-                const isSelected = !!soldierHours[soldier.id];
-                const assignedHours = soldierHours[soldier.id] ?? [];
-                const isAssignedElsewhere =
-                  assignedSoldierIds.has(soldier.id) &&
-                  !getAssignmentForTask(editingTaskId)?.soldierIds.includes(soldier.id);
-
-                return (
-                  <div key={soldier.id} className="rounded-lg overflow-hidden">
-                    <label
-                      className={`flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors ${
-                        isSelected
-                          ? "bg-purple-50 border border-purple-300 rounded-t-lg"
-                          : isAssignedElsewhere
-                          ? "bg-gray-50 opacity-60 border border-transparent rounded-lg"
-                          : "hover:bg-gray-50 border border-transparent rounded-lg"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSoldier(soldier.id, currentTaskHours)}
-                        className="w-4 h-4 accent-purple-600"
-                      />
-                      <span className="flex-1 font-medium">
-                        {soldier.rank} {fullName(soldier)}
-                      </span>
-                      <span className="text-xs text-gray-500">{soldier.role}</span>
-                      {isAssignedElsewhere && (
-                        <span className="text-xs bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded">
-                          משובץ
-                        </span>
-                      )}
-                    </label>
-
-                    {isSelected && currentTaskHours.length > 0 && (
-                      <div className="flex flex-wrap gap-1 px-3 py-2 bg-purple-50 border border-t-0 border-purple-300 rounded-b-lg">
-                        {currentTaskHours.map((hour) => (
-                          <button
-                            key={hour}
-                            type="button"
-                            onClick={() => toggleHour(soldier.id, hour)}
-                            className={`text-sm min-h-[44px] px-2.5 rounded font-mono transition-colors cursor-pointer ${
-                              assignedHours.includes(hour)
-                                ? "bg-purple-600 text-white"
-                                : "bg-white text-gray-500 border border-gray-200 hover:border-purple-300"
-                            }`}
-                          >
-                            {hour}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={saveAssignment}
-                disabled={saving}
-                className="flex-1 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white py-2 rounded-lg font-medium cursor-pointer"
-              >
-                {saving ? 'שומר...' : 'שמור שיבוץ'}
-              </button>
-              <button
-                onClick={cancelEditing}
-                className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 py-2 rounded-lg font-medium cursor-pointer"
-              >
-                ביטול
-              </button>
-            </div>
-          </div>
-        </div>
+      {editingTaskId && currentTask && currentSoldier && (
+        <SoldierPicker
+          key={`${editingTaskId}-${date}`}
+          task={currentTask}
+          date={date}
+          viewer={currentSoldier}
+          soldiers={soldiers}
+          sections={sections}
+          assignment={getAssignmentForTask(currentTask.id)}
+          loads={loads}
+          onClose={() => setEditingTaskId(null)}
+          onSaved={onPickerSaved}
+          onConflict={onPickerConflict}
+        />
       )}
     </div>
   );

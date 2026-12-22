@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+/* צבעים לפי משמעות (מפרט UX סבב 2): פעולה, חוסר, אזהרה. כל מצב מופיע גם במילים */
+@theme {
+  --color-ink: #17211c;
+  --color-muted: #4d5a53;
+  --color-line: #cdd5cf;
+  --color-field: #87938c;
+  --color-page: #eef1ed;
+  --color-card: #ffffff;
+  --color-action: #1d5a43;
+  --color-action-dark: #154432;
+  --color-action-soft: #dfece5;
+  --color-gap: #8a4b00;
+  --color-gap-soft: #fff0d6;
+  --color-bad: #a81c1c;
+  --color-bad-soft: #fde8e6;
+  --radius-control: 0.625rem;
+  --radius-sheet: 1.125rem;
+}
+
 :root {
   --background: #f9fafb;
   --foreground: #111827;

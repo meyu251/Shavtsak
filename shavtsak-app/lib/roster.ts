@@ -31,7 +31,7 @@ export function shiftMinutes(startTime: string, endTime: string): number {
 }
 
 /** שעת סוף לתצוגה: 23:59 מוצג כ-24:00 כדי שלא ייראה כמו דקה לפני הסוף */
-function endLabel(endTime: string): string {
+export function endLabel(endTime: string): string {
   return endTime === "23:59" ? "24:00" : endTime;
 }
 
