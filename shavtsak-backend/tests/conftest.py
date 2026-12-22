@@ -20,7 +20,14 @@ import pytest
 TEST_DB = os.getenv("TEST_DATABASE_URL")
 if not TEST_DB:
     pytest.exit("Set TEST_DATABASE_URL to an EMPTY PostgreSQL database used only for tests.", returncode=2)
+# DB-safety guard: these tests DROP the schema on every run. Refuse anything that is not an
+# obvious local/test database, so a stray .env pointing at Neon can never be wiped.
+if not (("localhost" in TEST_DB or "127.0.0.1" in TEST_DB or "::1" in TEST_DB)
+        or any(w in TEST_DB.rsplit("/", 1)[-1].lower() for w in ("test", "demo"))):
+    pytest.exit("Refusing to run: TEST_DATABASE_URL must be local or have 'test'/'demo' in its name.", returncode=2)
 os.environ["ENVIRONMENT"] = "development"
+# Pin a non-default signing key so forged-token tests are deterministic.
+os.environ.setdefault("SECRET_KEY", "test-only-secret-key-0123456789abcdef")
 os.environ["DATABASE_URL"] = TEST_DB  # must happen before the app is imported
 
 from sqlalchemy import text  # noqa: E402

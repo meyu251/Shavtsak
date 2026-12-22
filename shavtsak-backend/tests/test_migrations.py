@@ -1,6 +1,7 @@
 """The data migrations must turn pre-multi-tenancy data into a working setup."""
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
@@ -58,3 +59,30 @@ def test_sections_of_unrelated_units_get_separate_auto_companies():
     with engine.begin() as c:
         rows = c.execute(text("SELECT s.company_id, co.is_auto FROM sections s JOIN companies co ON co.id = s.company_id")).fetchall()
         assert len({r[0] for r in rows}) == 2 and all(r[1] for r in rows)
+
+
+# ── QA review additions ───────────────────────────────────────────────────────
+
+def test_migrations_build_exactly_the_schema_the_models_describe():
+    """Catches 'changed models.py, forgot the migration' (tests use create_all, production uses alembic)."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    from app.database import Base
+    reset_schema()
+    command.upgrade(alembic_cfg(), "head")
+    with engine.connect() as c:
+        diff = compare_metadata(MigrationContext.configure(c), Base.metadata)
+    assert diff == [], "\n".join(map(str, diff))
+
+
+def test_there_is_a_single_migration_head():
+    from alembic.script import ScriptDirectory
+    assert len(ScriptDirectory.from_config(alembic_cfg()).get_heads()) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="QA-24, not in tonight's plan: 7c8deeda6a80.downgrade drops an unnamed foreign key and crashes")
+def test_full_downgrade_and_upgrade():
+    reset_schema()
+    command.upgrade(alembic_cfg(), "head")
+    command.downgrade(alembic_cfg(), "base")
+    command.upgrade(alembic_cfg(), "head")
