@@ -29,10 +29,8 @@ shavtsak-backend/.pytest_cache/
 shavtsak-app/.env*
 shavtsak-backend/.env*
 
-# Claude Code
-.claude/
-CLAUDE.md
-AGENTS.md
+# Claude Code (CLAUDE.md and AGENTS.md ARE committed: they guide every new session)
+.claude/settings.local.json
 
 # OS
 .DS_Store
