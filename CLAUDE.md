@@ -20,6 +20,9 @@ write this code himself. Explain decisions in plain Hebrew, step by step; ask be
 - **Never push to `master`** (it auto-deploys: Vercel = frontend, Render = backend). Work on a branch; Meir merges
   after his visual check.
 - Bug fix = a failing test first. Every commit leaves backend tests, vitest, lint and build green.
+- **Visibility is per screen**, not global (a soldier sees the whole company's roster and phonebook, but only some
+  fields, and only his own personal items such as future home-leave). The table "מי רואה מה" in `docs/STATUS.md` is
+  the source of truth; any new screen or field must be added there first.
 - The server decides permissions. `lib/permissions.ts` only mirrors it for the UI and must stay in sync
   (`tests/unit/permissions.test.ts` checks this).
 
