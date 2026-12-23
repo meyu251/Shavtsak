@@ -187,3 +187,34 @@ test("deleting a scheduled task keeps its history, as the dialog says (QA-05)", 
   await expect(page.getByText(/עברה לארכיון/)).toBeVisible();
   expect((await cc.call("GET", "/assignments?from=2026-01-01&to=2026-01-01")).body).toHaveLength(1);
 });
+
+test("over-staffing: the picker lists each over-staffed hour, asks before saving, and the board names the hours", async ({ page, request }) => {
+  const cc = await apiAs(request, CC);
+  await assignVia(cc, "4", today(), all(7, 12, "4", "5"));             // something else on the board
+  await enter(page, cc, "/schedule");
+  const dlg = await openTask(page, "סיור בוקר");                        // patrol 07-15 needs 3
+  for (const n of [/^נדב אורן/, /^עידו גפן/, /^רועי דקל/, /^תומר הדס/]) {
+    const box = dlg.getByRole("checkbox", { name: n });
+    await box.click();
+    const anyway = dlg.getByRole("alert").getByRole("button", { name: "לשבץ בכל זאת" });
+    if (await anyway.isVisible().catch(() => false)) await anyway.click();
+  }
+  const banner = dlg.getByRole("status").filter({ hasText: "יותר אנשים מהנדרש" });
+  await expect(banner).toContainText("07:00 עד 08:00: משובצים 4, נדרש 3");
+  await expect(banner).toContainText("14:00 עד 15:00: משובצים 4, נדרש 3");   // each hour on its own line
+  await expect(banner.getByRole("listitem")).toHaveCount(8);
+  await dlg.getByRole("button", { name: /^שמירה/ }).click();
+  const ask = page.getByRole("dialog").filter({ hasText: "יותר אנשים מהנדרש" });
+  await expect(ask).toBeVisible();
+  await ask.getByRole("button", { name: "חזרה לעריכה" }).click();     // nothing saved yet
+  let a = (await cc.call("GET", `/assignments?from=${today()}&to=${today()}`)).body.find((x: any) => x.taskId === "1");
+  expect(a).toBeUndefined();
+  await dlg.getByRole("button", { name: /^שמירה/ }).click();
+  await page.getByRole("dialog").filter({ hasText: "יותר אנשים מהנדרש" }).getByRole("button", { name: "לשמור בכל זאת" }).click();
+  await expect(page.getByText(/סיור בוקר: נשמר/)).toBeVisible();
+  a = (await cc.call("GET", `/assignments?from=${today()}&to=${today()}`)).body.find((x: any) => x.taskId === "1");
+  expect(a.soldierIds).toHaveLength(4);
+  const row = board.row(page, "סיור בוקר");
+  await expect(row).toContainText("עודף 1 מ־07:00 עד 08:00");
+  await expect(row).toContainText("ועוד 5 שעות עם עודף");
+});

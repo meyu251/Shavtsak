@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   coverage, dayLabel, describeWarning, formatRange, gapText, missingSummary, rosterRows, shareText, shiftMinutes,
   soldierRanges, splitEvenly, statusLabel, taskBlocks, whatsappUrl, worstWarning,
+  overHours, overText, newOver,
 } from "@/lib/roster";
 import type { ShiftWarning, TaskTemplate } from "@/lib/types";
 
@@ -193,4 +194,50 @@ describe("describeWarning (wording only, the server computes warnings)", () => {
   it("overlap shows the other shift's hours", () =>
     expect(describeWarning({ soldierId: "5", type: "overlap", restHours: null, first: { ...morning, taskId: "9", taskName: 'ש"ג', start: "2026-12-23T06:30", end: "2026-12-23T14:30" }, second: morning }, { taskId: "1", date: "2026-12-23" }))
       .toEqual({ title: "חפיפה", text: 'ש"ג מ־06:30 עד 14:30' }));
+});
+
+describe("over-staffing per hour", () => {
+  const guard = { startTime: "22:00", endTime: "02:00", requiredCount: 1 };
+  const slots = [
+    { hour: "22:00", soldierIds: ["a"] },
+    { hour: "23:00", soldierIds: ["a", "b"] },
+    { hour: "00:00", soldierIds: ["a", "b"] },
+    { hour: "01:00", soldierIds: ["b"] },
+  ];
+
+  it("lists every over-staffed hour separately, adjacent hours are not merged", () => {
+    const over = overHours(guard, coverage(guard, slots));
+    expect(over.map(o => o.hour)).toEqual(["23:00", "00:00"]);
+    expect(over.map(overText)).toEqual(["23:00 עד 00:00: משובצים 2, נדרש 1", "00:00 עד 01:00: משובצים 2, נדרש 1"]);
+  });
+
+  it("a patrol of 3 with 4 in one hour is flagged only for that hour", () => {
+    const patrol = { startTime: "07:00", endTime: "10:00", requiredCount: 3 };
+    const s = [
+      { hour: "07:00", soldierIds: ["a", "b", "c"] },
+      { hour: "08:00", soldierIds: ["a", "b", "c", "d"] },
+      { hour: "09:00", soldierIds: ["a", "b", "c"] },
+    ];
+    expect(overHours(patrol, coverage(patrol, s))).toEqual([{ hour: "08:00", from: "08:00", to: "09:00", count: 4, required: 3 }]);
+  });
+
+  it("exactly the required number is not over", () => {
+    const full = [{ hour: "22:00", soldierIds: ["a"] }, { hour: "23:00", soldierIds: ["b"] }, { hour: "00:00", soldierIds: ["a"] }, { hour: "01:00", soldierIds: ["b"] }];
+    expect(overHours(guard, coverage(guard, full))).toEqual([]);
+  });
+
+  it("the last block of a task ending at 23:59 reads 24:00", () => {
+    const t = { startTime: "22:00", endTime: "23:59", requiredCount: 1 };
+    const over = overHours(t, coverage(t, [{ hour: "23:00", soldierIds: ["a", "b"] }]));
+    expect(overText(over[0])).toBe("23:00 עד 24:00: משובצים 2, נדרש 1");
+  });
+
+  it("asks again only for new or bigger over-staffing, not for what was already saved", () => {
+    const before = overHours(guard, coverage(guard, slots));
+    expect(newOver(before, before)).toEqual([]);
+    const more = slots.map(s => s.hour === "01:00" ? { ...s, soldierIds: ["b", "c"] } : s);
+    expect(newOver(before, overHours(guard, coverage(guard, more))).map(o => o.hour)).toEqual(["01:00"]);
+    const bigger = slots.map(s => s.hour === "23:00" ? { ...s, soldierIds: ["a", "b", "c"] } : s);
+    expect(newOver(before, overHours(guard, coverage(guard, bigger))).map(o => o.hour)).toEqual(["23:00"]);
+  });
 });

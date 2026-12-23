@@ -90,6 +90,27 @@ export function coverage(task: Pick<TaskTemplate, "startTime" | "endTime" | "req
   return { blocks, missing, over, gaps, partial: missing > 0 && blocks.some(b => b.missing < missing) };
 }
 
+/** שעה אחת שבה שובצו יותר אנשים מהנדרש */
+export interface OverHour { hour: string; from: string; to: string; count: number; required: number }
+
+/** כל השעות שיש בהן עודף, כל שעה בנפרד (בלי איחוד שעות צמודות), לפי סדר המשמרת */
+export function overHours(task: Pick<TaskTemplate, "requiredCount">, cov: Coverage): OverHour[] {
+  return cov.blocks
+    .filter(b => b.count > task.requiredCount)
+    .map(b => ({ hour: b.hour, from: b.from, to: b.to, count: b.count, required: task.requiredCount }));
+}
+
+/** "02:00 עד 03:00: משובצים 2, נדרש 1" */
+export function overText(o: OverHour): string {
+  return `${formatRange(o.from, o.to)}: משובצים ${o.count}, נדרש ${o.required}`;
+}
+
+/** האם יש עודף שלא היה בשיבוץ השמור: שעה חדשה עם עודף, או יותר אנשים מקודם באותה שעה */
+export function newOver(before: OverHour[], after: OverHour[]): OverHour[] {
+  const was = new Map(before.map(o => [o.hour, o.count]));
+  return after.filter(o => o.count > (was.get(o.hour) ?? o.required));
+}
+
 /**
  * חלוקה שווה של משימה שעתית בין החיילים שנבחרו, בשעות שלמות ורצופות ככל האפשר.
  * עד כמות הנדרשים: כל אחד מקבל את כל השעות. יותר מזה: סך המקומות (נדרשים × שעות) מתחלק שווה,

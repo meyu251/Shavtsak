@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Assignment, HourSlot, Section, ShiftWarning, Soldier, TaskTemplate } from "@/lib/types";
 import { canScheduleSoldier, fullName } from "@/lib/permissions";
 import { generateHours } from "@/lib/timeUtils";
-import { coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, soldierRanges, splitEvenly, worstWarning } from "@/lib/roster";
+import { coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, newOver, overHours, overText, soldierRanges, splitEvenly, worstWarning } from "@/lib/roster";
 import * as api from "@/lib/api";
 import { Sheet } from "@/components/ui/Sheet";
 
@@ -74,6 +74,7 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmOver, setConfirmOver] = useState(false);
 
   const byId = useMemo(() => new Map(soldiers.map(s => [s.id, s])), [soldiers]);
   // חיילים שכבר בשיבוץ ושהצופה לא רשאי לשנות (מחלקה אחרת): נשמרים בשרת גם אם לא נשלחים
@@ -93,6 +94,10 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
   const selected = Object.keys(mine);
   const slots = useMemo(() => toSlots(task, hours), [task, hours]);
   const cov = coverage(task, slots);
+  // עודף: יותר אנשים מהנדרש בשעה מסוימת. מותר (למשל שניים בעמדה בלילה), אבל מסמנים ושואלים לפני שמירה
+  const over = overHours(task, cov);
+  const savedOver = useMemo(() => overHours(task, coverage(task, toSlots(task, initial))), [task, initial]);
+  const addedOver = newOver(savedOver, over);
   const dirty = !sameHours(hours, initial);
   const probe = candidates.length ? probeResult : {};
   const draftWarnings = selected.length ? draftResult : [];
@@ -204,13 +209,15 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
     apply(next);
   }
 
-  async function save() {
+  async function save(overOk = false) {
     const empty = selected.filter(id => !mine[id].length);
     if (empty.length) {
       setError(`לא נבחרו שעות: ${empty.map(id => fullName(byId.get(id)!)).join(", ")}. צריך לסמן שעות או להסיר את הסימון.`);
       return;
     }
     if (!dirty) { if (onNext) onNext(); else onClose(); return; }
+    if (addedOver.length && !overOk) { setConfirmOver(true); return; }
+    setConfirmOver(false);
     setSaving(true);
     setError(null);
     try {
@@ -252,6 +259,22 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
     if (task.hourly) return `${lead}, ${cov.missing ? (cov.missing === 1 ? "חסר 1" : `חסרים ${cov.missing}`) : "כל השעות מלאות"}${extra}`;
     return `${lead}, ${selected.length + locked.length} מתוך ${task.requiredCount}${extra}`;
   })();
+
+  if (confirmOver) {
+    return (
+      <Sheet title="יותר אנשים מהנדרש" subtitle={`${task.name}: נדרש ${task.requiredCount} בכל שעה.`} onRequestClose={() => setConfirmOver(false)}
+        footer={<>
+          <button onClick={() => save(true)} disabled={saving} className="min-h-11 flex-1 rounded-control border border-line font-semibold cursor-pointer disabled:opacity-60">{saving ? "שומר..." : "לשמור בכל זאת"}</button>
+          <button onClick={() => setConfirmOver(false)} className="min-h-11 flex-1 rounded-control bg-action text-white font-semibold cursor-pointer hover:bg-action-dark">חזרה לעריכה</button>
+        </>}>
+        <div className="p-4">
+          <p className="text-muted">בשעות האלה משובצים יותר אנשים ממה שהמשימה דורשת:</p>
+          <ul className="mt-2 space-y-1 tabular-nums">{addedOver.map(o => <li key={o.hour} className="font-semibold text-gap">{overText(o)}</li>)}</ul>
+          {error && <p role="alert" className="mt-3 text-bad font-medium">{error}</p>}
+        </div>
+      </Sheet>
+    );
+  }
 
   if (confirmClose) {
     return (
@@ -325,7 +348,7 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
       title={task.name}
       subtitle={<>{dayLabel(date)}, <span className="tabular-nums">{formatRange(task.startTime, task.endTime)}</span>{task.location ? `, ${task.location}` : ""}</>}
       onRequestClose={requestClose}
-      footer={<button onClick={save} disabled={saving}
+      footer={<button onClick={() => save()} disabled={saving}
         className="min-h-11 flex-1 rounded-control bg-action font-semibold text-white cursor-pointer hover:bg-action-dark disabled:opacity-60">
         {saving ? "שומר..." : saveText}</button>}
     >
@@ -345,6 +368,13 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
 
       {error && <div role="alert" className="border-b border-[#f0c9c5] bg-bad-soft px-4 py-2.5 text-bad font-medium">{error}</div>}
 
+      {over.length > 0 && (
+        <div role="status" className="border-b border-[#f1d9a8] bg-gap-soft px-4 py-2.5 text-gap">
+          <b className="block font-semibold">יותר אנשים מהנדרש ({task.requiredCount} בכל שעה)</b>
+          <ul className="mt-0.5 text-sm tabular-nums">{over.map(o => <li key={o.hour}>{overText(o)}</li>)}</ul>
+        </div>
+      )}
+
       {task.hourly && (selected.length > 0 || locked.length > 0) && (
         <div className="border-b border-line px-4 py-2">
           <div className="flex items-center justify-between text-sm font-bold text-muted">
@@ -356,7 +386,8 @@ export function SoldierPicker({ task, date, viewer, soldiers, sections, assignme
           <div className="mt-1 flex h-7 gap-px overflow-hidden rounded-md" role="img"
             aria-label={cov.missing ? cov.gaps.map(gapText).join(", ") : "כל השעות מאוישות"}>
             {cov.blocks.map(b => (
-              <i key={b.hour} className={`grid flex-1 place-items-center text-xs font-bold not-italic ${b.missing ? "bg-gap-soft text-gap" : "bg-action text-white"}`}>{b.count}</i>
+              <i key={b.hour} className={`grid flex-1 place-items-center text-xs font-bold not-italic ${
+                b.missing ? "bg-gap-soft text-gap" : b.count > task.requiredCount ? "bg-gap text-white" : "bg-action text-white"}`}>{b.count}</i>
             ))}
           </div>
           <div className="flex justify-between text-sm text-muted tabular-nums"><span>{task.startTime}</span><span>אנשים בכל שעה</span><span>{endLabel(task.endTime)}</span></div>

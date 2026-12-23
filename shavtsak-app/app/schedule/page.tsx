@@ -14,7 +14,7 @@ import { SoldierPicker } from "@/components/schedule/SoldierPicker";
 import { ShareSheet } from "@/components/schedule/ShareSheet";
 import { CopySheet } from "@/components/schedule/CopySheet";
 import {
-  coverage, dayLabel, describeWarning, endLabel, formatRange, gapText, missingSummary, rosterRows, shareText, statusLabel,
+  coverage, dayLabel, describeWarning, overHours, endLabel, formatRange, gapText, missingSummary, rosterRows, shareText, statusLabel,
 } from "@/lib/roster";
 
 const WEEKDAY = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
@@ -150,6 +150,7 @@ export default function SchedulePage() {
   const row = (t: TaskTemplate) => {
     const a = assignmentOf(t.id);
     const c = coverage(t, a?.slots);
+    const overList = overHours(t, c);
     const mine = !!viewer && !!a?.soldierIds.includes(viewer.id);
     const rows = rosterRows(t, a?.slots).filter(r => r.soldierIds.length);
     const whole = rows.length === 1 && rows[0].from === t.startTime && rows[0].to === t.endTime;
@@ -168,6 +169,12 @@ export default function SchedulePage() {
                   <span key={i} className="block"><span className="tabular-nums">{formatRange(r.from, r.to)}</span> {r.soldierIds.map(name).join(", ")}</span>
                 ))}
             </span>
+            {canEdit && overList.length > 0 && (
+              <span className="mt-0.5 block text-sm font-semibold text-gap tabular-nums">
+                {overList.slice(0, 3).map(o => <span key={o.hour} className="block">עודף {o.count - o.required} מ־{formatRange(o.from, o.to)}</span>)}
+                {overList.length > 3 && <span className="block">ועוד {overList.length - 3} שעות עם עודף</span>}
+              </span>
+            )}
           </span>
           {canEdit ? (
             <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-sm font-bold ${
